@@ -704,12 +704,12 @@ def _names_draft(word, files, cwd):
     """A word naming one of the draft files: a path (absolute, ~, relative to cwd) or a basename glob (sec/*.tex)."""
     tok = _unquote(word)
     if any(c in tok for c in "*?["):
-        p = os.path.expanduser(tok)
-        if not os.path.isabs(p):
+        where = os.path.expanduser(tok)
+        if not os.path.isabs(where):
             if not isinstance(cwd, str):
                 return False
-            p = os.path.join(cwd, p)
-        pat = os.path.join(_real(os.path.dirname(p)), os.path.basename(p))
+            where = os.path.join(cwd, where)
+        pat = os.path.join(_real(os.path.dirname(where)), os.path.basename(where))
         return any(fnmatch.fnmatch(_real(f), pat) for f in files)
     return any(_resolves_under(tok, f, cwd) for f in files)
 
