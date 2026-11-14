@@ -544,6 +544,8 @@ CHECKS = [
 ]
 
 UNWIRED = {
+    "audit/audit-whole-paper.py":
+        "读的是改稿提案里的「全文一致性」一节，不是稿件本身；写作循环在钩子里用它当门（gates.whole_paper：没有通过的提案就不让改稿、不让提交草稿），不作为对稿件每次提交都跑的目录检查",
     "review/audit-review-findings.py":
         "只验 /review 写出的发现文件能否解析、是否只落在声明读过的文件里；对象是评审报告。/review 本身是模型阅读的稿件评审，"
         "见 MODEL_READ",

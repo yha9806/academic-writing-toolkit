@@ -1333,6 +1333,24 @@ MUTATIONS = [
      'test_lintel.QuietTest.test_each_log_line_says_when'),
     ("power", 'hooks/loop_hook.py', '            p.replace(p.with_name(name + ".1"))', '            pass',
      'test_hooks.LogCapTest.test_a_log_past_the_cap_moves_aside_before_the_next_run_appends'),
+    # 全文一致性门（作者 2026-11-14：AWT 要管住写作时的行为，不能出现局部最优）：每条判断拿掉，对应测试必须变红。
+    ("wholepaper", 'hooks/loop_hook.py', '    return whole_paper_pre(payload, regs, now)', '    return None',
+     'test_hooks.WholePaperGateTest.test_an_edit_to_the_draft_waits_for_a_proposal_and_other_files_do_not'),
+    ("wholepaper", 'hooks/loop_hook.py', '    if COMMIT_RE.search(cmd) and draft_changed(top, cfg):', '    if False:',
+     'test_hooks.WholePaperGateTest.test_shell_writes_and_commits_that_change_the_draft_wait_too'),
+    ("wholepaper", 'hooks/loop_hook.py', '        if out is None and whole_paper_on(cfg):', '        if False:',
+     'test_hooks.WholePaperGateTest.test_a_draft_changed_by_a_script_blocks_the_stop_once'),
+    ("wholepaper", 'hooks/loop_hook.py', '            experiments, questions = mod.experiments_from_card(card) or None, mod.questions_from_card(card)',
+     '            experiments, questions = None, None', 'test_hooks.WholePaperGateTest.test_a_place_or_a_research_question_left_out_is_refused'),
+    ("wholepaper", 'hooks/loop_hook.py', '        return f"全文一致性门自己坏了（{type(e).__name__}：{e}），这次改动没有核；修好它再改稿。"', '        return None',
+     'test_hooks.WholePaperGateTest.test_a_checker_that_cannot_run_refuses_and_says_so'),
+    ("wholepaper", 'hooks/loop_hook.py', 'mod.flatten(_git_out(top, "show", f"{head}:{r}") or "", r.endswith(".tex"))',
+     'mod.flatten((Path(top) / r).read_text(encoding="utf-8"), r.endswith(".tex"))',
+     'test_hooks.WholePaperGateTest.test_the_draft_is_read_as_committed_so_the_round_can_finish_its_edits'),
+    ("wholepaper", 'skill:audit/scripts/audit-whole-paper.py', '    elif current and current[:7].casefold() not in fields["read_at"].casefold():', '    elif False:',
+     'test_hooks.WholePaperGateTest.test_a_proposal_read_against_an_older_version_is_read_again'),
+    ("wholepaper", 'skill:audit/scripts/audit-whole-paper.py', '    for q in uncovered(questions or [], asked):', '    for q in []:',
+     'test_hooks.WholePaperGateTest.test_a_place_or_a_research_question_left_out_is_refused'),
 ]
 
 

@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+"""Check that a change proposal was judged against the whole paper, not only the passage it changes.
+
+    python3 audit-whole-paper.py --proposal <proposal.md or dir> [--manuscript <file or dir>]
+                                 [--intent-card <card.md> | --experiments <list.txt>] [--bib <refs.bib>] [--json]
+
+Why this exists. On one manuscript the abstract's opening and the introduction's first paragraph were revised over
+several rounds, a word or a clause at a time, each round answering one reader's comment. Every round passed every
+check, because every check reads the sentences that changed. Nobody went back to ask what the whole paper was now
+positioned as. The author's instruction afterwards: every change is judged against the whole text and all the
+experiments, never against the passage alone.
+
+So every proposal (a rewrite, a correction, an integration plan, an answer to a review comment) carries a section
+headed 全文一致性 · Whole-paper consistency, written before anyone reads the proposal. The template and the reasons
+are in references/whole-paper-section.md. This script checks that the section is there and filled in:
+
+- the lines 读的版本 · Read at, 改动位置 · Changes at and 定位改动 · Positioning change (yes or no);
+- a table 对过的地方 · Checked against with one row for each of the title, the abstract, the first paragraph of the
+  introduction, the related work, the research question and the design in the method, the result of each experiment
+  (result:<name>, at least one), and the first and the last sentence of the conclusion. Each row quotes the current
+  text of that place and says what this change does to it: consistent, must-change or author-decides. A place the
+  manuscript does not have is written as `absent: <reason>`;
+- a section 对全文定位的影响 · Effect on positioning that says it in words;
+- a section 要跟着改的 · Must change with it that lists every row marked must-change (or says none);
+- for a positioning change, a section 最接近的先例 · Closest precedent with the work (Precedent:) and how this paper
+  differs from it (Difference:). A change at the title, the abstract, the first paragraph of the introduction, the
+  research question or the conclusion that is declared not to be a positioning change needs a line
+  为什么不算定位 · Why not positioning.
+
+With --manuscript every quoted fragment is looked up in the manuscript's current text (LaTeX markup and whitespace
+are ignored on both sides; an ellipsis splits a quotation into pieces, each looked up). This is what separates a
+place that was read from one that was named: a quotation that is not in the manuscript was not copied from it, or
+was copied from an older version. With --intent-card (its 实验角色 · Experiment roles table) or --experiments (one
+name per line) every listed experiment needs a result row; without either, "every experiment" is the proposer's own
+list and the report says so. The card's 研究问题 · Research questions section (or --questions, one per line) lists the
+questions the paper asks: each needs its own question:<name> row quoting where the paper states it, and a question
+written `absent:` is a finding, not a declared gap. On the manuscript this was written for, a few rounds of
+one-sentence edits to the abstract and the introduction's opening dropped the third of three research questions, and
+every round passed every check. With --current (a commit) the Read at line must name that commit: a proposal read
+against an earlier version is read again. With --bib the precedent must be cited by a key the bibliography holds.
+
+The writing loop's hook applies this as a gate (gates.whole_paper in a workspace's config.json): in a registered
+session an edit to the draft, and a commit that changes it, are refused until the newest proposal in the workspace's
+proposals/ passes this check against the draft as committed at HEAD, with Read at naming HEAD.
+
+What it cannot see, printed with every report: whether a verdict is right (a row marked consistent may not be; the
+author judges); whether a quotation comes from the place its row names (only that it is in the manuscript); whether
+the precedent named is the closest one; and anything about the change itself, which audit-sentence-changes.py reads.
+
+Exit: 0 every proposal carries a complete section; 1 at least one finding; 2 nothing to examine (no proposal file,
+an empty one, a manuscript, intent card or experiment list that was given but holds nothing to read) or an argument
+it does not recognise.
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+SECTION = ("全文一致性", "whole-paper consistency")
+SUBSECTIONS = {
+    "checked": ("对过的地方", "checked against"),
+    "effect": ("对全文定位的影响", "effect on positioning"),
+    "follow": ("要跟着改的", "must change with it"),
+    "precedent": ("最接近的先例", "closest precedent"),
+}
+FIELDS = {
+    "read_at": ("读的版本", "read at"),
+    "changes_at": ("改动位置", "changes at"),
+    "positioning": ("定位改动", "positioning change"),
+    "why_not": ("为什么不算定位", "why not positioning"),
+    "precedent": ("先例", "precedent"),
+    "difference": ("差别", "差在哪里", "difference"),
+}
+LOCATIONS = {
+    "title": ("title", "题目", "标题"),
+    "abstract": ("abstract", "摘要"),
+    "intro-first": ("intro-first", "introduction first paragraph", "introduction, first paragraph", "引言第一段"),
+    "related-work": ("related-work", "related work", "相关工作"),
+    "method-question": ("method-question", "research question", "研究问题", "方法里的研究问题"),
+    "method-design": ("method-design", "design", "研究设计", "方法里的设计", "设计"),
+    "conclusion-first": ("conclusion-first", "结论第一句"),
+    "conclusion-last": ("conclusion-last", "结论最后一句"),
+}
+REQUIRED = list(LOCATIONS)
+POSITIONING_PLACES = {"title", "abstract", "intro-first", "method-question", "conclusion-first", "conclusion-last"}
+RESULT_ROW = re.compile(r"^(?:result|结果|实验)\s*[:：]\s*(.+)$", re.I)
+QUESTION_ROW = re.compile(r"^(?:question|研究问题|问题)\s*[:：]\s*(.+)$", re.I)
+VERDICTS = (  # checked in this order: 不用改 must not read as 跟着改
+    ("must-change", ("must-change", "must change", "跟着改")),
+    ("author-decides", ("author-decides", "author decides", "待作者定")),
+    ("consistent", ("consistent", "一致", "不用改")),
+)
+ABSENT = re.compile(r"^\s*(?:absent|无此节)\s*[:：]?\s*(.*)$", re.I)
+NONE_WORDS = {"无", "none", "没有", "无。", "none."}
+PLACEHOLDERS = {"", "-", "—", "…", "...", "无", "none", "n/a", "na", "tbd", "todo", "待补", "待填", "略"}
+QUOTED = re.compile(r"“([^”]+)”|\"([^\"]+)\"|「([^」]+)」|『([^』]+)』")
+ELLIPSIS = re.compile(r"…+|\.{3,}|\[\s*\.\.\.\s*\]")
+CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+WORD = re.compile(r"[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*")
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+LIMITS = ("does not judge whether a verdict is right (the author does); does not check that a quotation comes from "
+          "the place its row names, only that it is in the manuscript; does not judge whether the precedent named is "
+          "the closest; does not read the change itself (audit-sentence-changes.py does)")
+
+
+def size(text):
+    """Latin words plus CJK characters counted three to two words (a six-character Chinese clause counts as four)."""
+    return len(WORD.findall(text)) + len(CJK.findall(text)) * 2 // 3
+
+
+def flatten(text, strip_comments):
+    """The same reading of LaTeX or plain text on both sides of a lookup."""
+    if strip_comments:
+        text = re.sub(r"(?<!\\)%.*", "", text)
+    text = re.sub(r"\\(?:cite\w*|ref|eqref|autoref|cref|Cref|label|url|href)\*?(?:\[[^\]]*\])*\{[^}]*\}", " ", text)
+    text = text.replace("\\\\", " ")
+    text = re.sub(r"\\[a-zA-Z@]+\*?", " ", text)
+    text = re.sub(r"\\(.)", r"\1", text)
+    text = re.sub(r"[{}$~]", " ", text)
+    text = re.sub(r"``|''|[“”„]", '"', text)
+    text = re.sub(r"[‘’]", "'", text)
+    text = re.sub(r"[–—]|-{2,}", "-", text)
+    return re.sub(r"\s+", "", text).casefold()
+
+
+def label_parts(text):
+    text = re.sub(r"[`*_]", "", text).strip()
+    return [p.strip().casefold() for p in re.split(r"\s*·\s*|\s+/\s+", text) if p.strip()]
+
+
+def matches(text, aliases, loose=False):
+    """A label part equal to an alias; loosely, one that starts with it ("abstract, first sentence", "摘要第一句")."""
+    for part in label_parts(re.sub(r"\([^)]*\)|（[^）]*）", " ", text)):
+        for a in aliases:
+            if part == a:
+                return True
+            if loose and part.startswith(a) and (CJK.match(a[-1]) or not part[len(a)].isalnum()):
+                return True
+    return False
+
+
+def heading_is(text, aliases):
+    low = text.casefold()
+    return any(a.casefold() in low for a in aliases)
+
+
+def read_section(lines):
+    """The lines under the 全文一致性 heading, down to the next heading of its level or higher."""
+    for i, line in enumerate(lines):
+        m = HEADING.match(line)
+        if m and heading_is(m.group(2), SECTION):
+            level = len(m.group(1))
+            body = []
+            for nxt in lines[i + 1:]:
+                h = HEADING.match(nxt)
+                if h and len(h.group(1)) <= level:
+                    break
+                body.append(nxt)
+            return body
+    return None
+
+
+def split_subsections(body):
+    """The section's own lines, and each named subsection's lines."""
+    own, subs, current = [], {}, None
+    for line in body:
+        m = HEADING.match(line)
+        if m:
+            current = next((k for k, al in SUBSECTIONS.items() if heading_is(m.group(2), al)), "other")
+            subs.setdefault(current, [])
+            continue
+        (subs[current] if current else own).append(line)
+    return own, subs
+
+
+def read_fields(lines):
+    out = {}
+    for line in lines:
+        item = LIST_ITEM.match(line)
+        text = item.group(1) if item else line
+        m = re.match(r"^\s*([^:：|]{1,60}?)\s*[:：]\s*(.*)$", text)
+        if not m:
+            continue
+        for key, aliases in FIELDS.items():
+            if key not in out and matches(m.group(1), aliases):
+                out[key] = m.group(2).strip()
+    return out
+
+
+def table_rows(lines):
+    rows, raw = [], [ln for ln in lines if ln.strip().startswith("|")]
+    for i, line in enumerate(raw):
+        cells = [c.strip().replace("\x00", "|") for c in line.replace("\\|", "\x00").strip().strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+            continue
+        if i + 1 < len(raw) and re.fullmatch(r"\|?[\s:|-]+\|?", raw[i + 1].strip()) and "-" in raw[i + 1]:
+            continue  # the header row
+        rows.append(cells)
+    return rows
+
+
+def location_of(cell):
+    plain = re.sub(r"[`*_]", "", cell).strip()
+    for part in [plain] + re.split(r"\s*·\s*", plain):
+        m = QUESTION_ROW.match(part.strip())
+        if m:
+            return "question", m.group(1).strip()
+        m = RESULT_ROW.match(part.strip())
+        if m:
+            return "result", m.group(1).strip()
+    for key, aliases in LOCATIONS.items():
+        if matches(cell, aliases, loose=True):
+            return key, None
+    return "other", plain
+
+
+def verdict_of(cell):
+    low = re.sub(r"[`*_]", "", cell).casefold()
+    for name, aliases in VERDICTS:
+        if any(a in low for a in aliases):
+            return name
+    return None
+
+
+def fragments(cell):
+    quoted = [next(g for g in m.groups() if g is not None) for m in QUOTED.finditer(cell)]
+    return quoted or [cell]
+
+
+def list_items(lines):
+    return [m.group(1).strip() for m in map(LIST_ITEM.match, lines) if m]
+
+
+def prose(lines):
+    return " ".join(ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("|")).strip()
+
+
+def placeholder(text):
+    """Blank, a stand-in word, or the template's own <...> left unfilled."""
+    if re.search(r"<[^<>\n]{2,}>", text):
+        return True
+    return re.sub(r"[`*_\s。.]", "", text).casefold() in {re.sub(r"[.\s]", "", p) for p in PLACEHOLDERS}
+
+
+def read_manuscript(path):
+    files = [path] if path.is_file() else sorted(
+        p for p in path.rglob("*") if p.is_file() and p.suffix in {".tex", ".md", ".txt"}
+        and not any(part.startswith(".") for part in p.relative_to(path).parts))
+    text = "".join(flatten(p.read_text(encoding="utf-8", errors="replace"), p.suffix == ".tex") for p in files)
+    return files, text
+
+
+def card_section(path, aliases):
+    """The lines under the intent card's heading named by aliases, or None when it has none."""
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    start = next((i for i, ln in enumerate(lines) if HEADING.match(ln)
+                  and heading_is(HEADING.match(ln).group(2), aliases)), None)
+    if start is None:
+        return None
+    level = len(HEADING.match(lines[start]).group(1))
+    block = []
+    for ln in lines[start + 1:]:
+        h = HEADING.match(ln)
+        if h and len(h.group(1)) <= level:
+            break
+        block.append(ln)
+    return block
+
+
+def card_column(block, words):
+    """The entries of the first table's column whose header holds one of words (placeholders dropped)."""
+    raw = [ln for ln in block if ln.strip().startswith("|")]
+    if len(raw) < 3:
+        return []
+    header = [c.strip().casefold() for c in raw[0].strip().strip("|").split("|")]
+    col = next((i for i, c in enumerate(header) if any(w in c for w in words)), None)
+    if col is None:
+        return None
+    names = []
+    for ln in raw[2:]:
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        if col < len(cells) and not placeholder(cells[col]):
+            names.append(cells[col])
+    return names
+
+
+def experiments_from_card(path):
+    block = card_section(path, ("实验角色", "experiment roles"))
+    return None if block is None else card_column(block, ("experiment", "实验"))
+
+
+def questions_from_card(path):
+    """The research questions the author's card lists (a list, or a table's question column), or None. A paper's
+    third question dropped from the introduction over a few rounds of one-sentence edits is what this is for."""
+    block = card_section(path, ("研究问题", "research questions"))
+    if block is None:
+        return None
+    # "RQ1: …" left as the template wrote it is not a question
+    items = [i for i in list_items(block) if not placeholder(i) and not placeholder(re.split(r"[:：]", i, maxsplit=1)[-1])]
+    return items or card_column(block, ("question", "问题")) or None
+
+
+def bib_keys(path):
+    return set(re.findall(r"@\w+\s*\{\s*([^,\s]+)\s*,", path.read_text(encoding="utf-8", errors="replace")))
+
+
+def squash(s):
+    return re.sub(r"[\s`*_]", "", s).casefold()
+
+
+def uncovered(listed, named):
+    """The listed names (an experiment, a research question) that no row names. A row names one when it contains the
+    whole listed name, or is the listed name's opening up to a boundary ("RQ3" names "RQ3: does ..."; "RQ" names
+    none of RQ1-RQ3, so one row cannot stand for all)."""
+    norm = lambda s: re.sub(r"\s+", " ", re.sub(r"[`*_]", "", s)).strip().casefold()
+    def names(x, h):
+        if not x or not h:
+            return False
+        return squash(x) in squash(h) or (x.startswith(h) and (len(x) == len(h) or not x[len(h)].isalnum()))
+    return [x for x in listed if not any(names(norm(x), norm(n)) for n in named)]
+
+
+def check(path, manuscript_text, experiments, bib, questions=None, current=None):
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    report = {"file": str(path), "findings": [], "rows": [], "author_decides": [], "absent": []}
+    add = lambda kind, detail: report["findings"].append({"kind": kind, "detail": detail})
+    body = read_section(lines)
+    if body is None:
+        add("section-missing", "no heading 全文一致性 · Whole-paper consistency: the proposal was not judged against "
+                               "the whole paper")
+        return report
+    own, subs = split_subsections(body)
+    fields = read_fields(own)
+
+    if placeholder(fields.get("read_at", "")):
+        add("read-at-missing", "say which version of the manuscript was read (a commit, or a file and a date)")
+    elif current and current[:7].casefold() not in fields["read_at"].casefold():
+        add("read-at-stale", "the proposal read %r, not the current version %s: a later edit needs the whole paper "
+                             "read again" % (fields["read_at"][:60], current[:7]))
+    changes = [c.strip() for c in re.split(r"[,，、;；]", fields.get("changes_at", "")) if c.strip()]
+    if not changes or placeholder(fields.get("changes_at", "")):
+        add("changes-at-missing", "say where this change edits the manuscript (改动位置 · Changes at)")
+    changed_keys = {location_of(c)[0] for c in changes}
+
+    pos_text = re.sub(r"[`*_]", "", fields.get("positioning", "")).casefold()
+    says_yes = bool(re.match(r"\s*(?:是|yes\b)", pos_text))
+    says_no = bool(re.match(r"\s*(?:否|no\b)", pos_text))
+    head = pos_text[:20]  # the template's own "是 / yes 或 否 / no", left unfilled, says both
+    both = bool(re.search(r"是|\byes\b", head)) and bool(re.search(r"否|\bno\b", head))
+    positioning = None if both or not (says_yes or says_no) else ("yes" if says_yes else "no")
+    report["positioning"] = positioning
+    if positioning is None:
+        add("positioning-undeclared", "定位改动 · Positioning change must say yes (是) or no (否), not both and not blank")
+    bearing = sorted(changed_keys & POSITIONING_PLACES)
+    if positioning == "no" and bearing and placeholder(fields.get("why_not", "")):
+        add("positioning-unexplained", "the change edits %s but is declared not a positioning change; say why in "
+                                       "为什么不算定位 · Why not positioning" % ", ".join(bearing))
+
+    if "checked" not in subs:
+        add("checked-section-missing", "no subsection 对过的地方 · Checked against")
+    rows = table_rows(subs.get("checked", []))
+    seen, results, asked = set(), [], []
+    for cells in rows:
+        if len(cells) < 3:
+            add("row-malformed", "a row needs three cells (place, current text, after this change): | %s |"
+                % " | ".join(cells))
+            continue
+        key, name = location_of(cells[0])
+        seen.add(key)
+        if key == "result":
+            results.append(name)
+        if key == "question":
+            asked.append(name)
+        row = {"location": cells[0], "key": key, "verdict": verdict_of(cells[2]), "pieces_checked": 0}
+        report["rows"].append(row)
+        absent = ABSENT.match(cells[1])
+        if absent:
+            if key == "question":
+                add("question-absent", "%s: a research question the paper asks is not stated in it" % cells[0])
+            elif placeholder(absent.group(1)):
+                add("absent-unexplained", "%s is marked absent with no reason" % cells[0])
+            report["absent"].append(cells[0])
+            continue
+        if row["verdict"] is None:
+            add("verdict-missing", "%s: say consistent, must-change or author-decides" % cells[0])
+        elif row["verdict"] == "author-decides":
+            report["author_decides"].append(cells[0])
+        frags = fragments(cells[1])
+        floor = 1 if key == "title" else 4
+        if sum(size(f) for f in frags) < floor:
+            add("fragment-too-short", "%s: quote the current text of this place (at least %d words), not a "
+                                      "placeholder: %r" % (cells[0], floor, cells[1][:80]))
+            continue
+        if manuscript_text is not None:
+            for frag in frags:
+                for piece in ELLIPSIS.split(frag):
+                    if size(piece) < (1 if key == "title" else 2):
+                        continue
+                    row["pieces_checked"] += 1
+                    if flatten(piece, False) not in manuscript_text:
+                        add("fragment-not-in-manuscript", "%s: %r is not in the manuscript as it stands"
+                            % (cells[0], piece.strip()[:100]))
+    if "question" in seen:  # one row per research question stands for the method's question row
+        seen.add("method-question")
+    for key in REQUIRED:
+        if key not in seen:
+            add("location-missing", "no row for %s (%s)" % (key, " / ".join(LOCATIONS[key][1:3])))
+    if "result" not in seen:
+        add("location-missing", "no row for the result of any experiment (result:<name>)")
+    report["results"], report["questions"] = results, asked
+
+    for exp in uncovered(experiments or [], results):
+        add("experiment-missing", "no result row for the experiment %r" % exp)
+    for q in uncovered(questions or [], asked):
+        add("question-missing", "no row for the research question %r (question:<name>, quoting where the paper "
+                                "states it)" % q[:80])
+
+    effect = prose(subs.get("effect", []))
+    if "effect" not in subs or placeholder(effect) or size(effect) < 4:
+        add("positioning-effect-missing", "对全文定位的影响 · Effect on positioning: say in words what the paper is "
+                                          "positioned as before and after this change, or why it does not move")
+
+    must = [r for r in report["rows"] if r["verdict"] == "must-change"]
+    if "follow" not in subs:
+        add("follow-section-missing", "no subsection 要跟着改的 · Must change with it")
+    else:
+        items = [i.casefold() for i in list_items(subs["follow"])]
+        text = prose(subs["follow"]).casefold()
+        if not items and not must and not any(w in re.sub(r"[`*_\s]", "", text) for w in NONE_WORDS):
+            add("follow-section-empty", "要跟着改的 · Must change with it lists nothing and does not say none")
+        for r in must:
+            # a result row is named by its own name: "result" alone would let one listed result cover them all
+            names = {re.sub(r"[`*_]", "", r["location"]).strip().casefold()} | set(label_parts(r["location"]))
+            if r["key"] in LOCATIONS:
+                names |= {r["key"]} | set(LOCATIONS[r["key"]])
+            if not any(n and n in item for n in names for item in items):
+                add("follow-up-unlisted", "%s is marked must-change but 要跟着改的 · Must change with it does not "
+                                          "list it" % r["location"])
+
+    if positioning == "yes":
+        pfields = read_fields(subs.get("precedent", []))
+        if "precedent" not in subs or placeholder(pfields.get("precedent", "")):
+            add("precedent-missing", "a positioning change names its closest precedent (最接近的先例 · Closest "
+                                     "precedent, line 先例 · Precedent:)")
+        elif bib is not None:
+            value = pfields["precedent"]
+            keys = set()
+            for group in re.findall(r"\\cite\w*\*?(?:\[[^\]]*\])*\{([^}]+)\}", value):
+                keys.update(k.strip() for k in group.split(","))
+            keys.update(re.findall(r"@([\w:.\-/]+)", value))
+            missing = sorted(k for k in keys if k not in bib)
+            if not keys or missing:
+                add("precedent-not-in-bib", "the precedent is not cited by a key the bibliography holds: %s"
+                    % (", ".join(missing) if missing else "no \\cite{key} or @key in %r" % value[:80]))
+        if "precedent" in subs and placeholder(pfields.get("difference", "")):
+            add("difference-missing", "say how this paper differs from the precedent (差别 · Difference:)")
+    return report
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--proposal", action="append", required=True,
+                    help="a proposal file, or a directory whose .md files are proposals (repeatable)")
+    ap.add_argument("--manuscript", help="the manuscript as it stands: a file, or a directory of .tex/.md/.txt")
+    ap.add_argument("--intent-card", help="the intent card whose 实验角色 · Experiment roles table lists the experiments")
+    ap.add_argument("--experiments", help="a file naming the experiments, one per line")
+    ap.add_argument("--questions", help="a file naming the research questions, one per line (the intent card's "
+                                        "研究问题 · Research questions section is read when it has one)")
+    ap.add_argument("--current", help="the version the proposal must have read (a commit); Read at must name it")
+    ap.add_argument("--bib", help="the bibliography the precedent must be cited from")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+
+    def stop(msg):
+        print("audit-whole-paper: " + msg, file=sys.stderr)
+        sys.exit(2)
+
+    proposals = []
+    for p in map(Path, args.proposal):
+        if p.is_dir():
+            proposals += sorted(q for q in p.glob("*.md") if q.is_file())
+        elif p.is_file():
+            proposals.append(p)
+    proposals = [p for p in proposals if p.read_text(encoding="utf-8", errors="replace").strip()]
+    if not proposals:
+        stop("nothing to examine: no proposal with any text in %s" % ", ".join(args.proposal))
+
+    manuscript_text, manuscript_files = None, []
+    if args.manuscript:
+        mpath = Path(args.manuscript)
+        if not mpath.exists():
+            stop("nothing to look quotations up in: %s does not exist" % mpath)
+        manuscript_files, manuscript_text = read_manuscript(mpath)
+        if not manuscript_text:
+            stop("nothing to look quotations up in: no text in %s" % mpath)
+
+    def names_in(path, what):
+        lst = Path(path)
+        names = [ln.strip() for ln in (lst.read_text(encoding="utf-8").splitlines() if lst.is_file() else [])
+                 if ln.strip() and not ln.strip().startswith("#")]
+        if not names:
+            stop("the %s list %s names none" % (what, lst))
+        return names
+
+    experiments, experiments_from, questions, questions_from = None, None, None, None
+    if args.intent_card and args.experiments:
+        stop("give --intent-card or --experiments, not both")
+    if args.intent_card:
+        card = Path(args.intent_card)
+        experiments = experiments_from_card(card) if card.is_file() else None
+        if not experiments:
+            stop("the intent card %s has no 实验角色 · Experiment roles table with named experiments" % card)
+        experiments_from = str(card)
+        questions = questions_from_card(card)
+        questions_from = str(card) if questions else None
+    elif args.experiments:
+        experiments, experiments_from = names_in(args.experiments, "experiment"), args.experiments
+    if args.questions:
+        questions, questions_from = names_in(args.questions, "research question"), args.questions
+
+    bib = None
+    if args.bib:
+        if not Path(args.bib).is_file():
+            stop("no bibliography at %s" % args.bib)
+        bib = bib_keys(Path(args.bib))
+        if not bib:
+            stop("the bibliography %s holds no entry" % args.bib)
+
+    reports = [check(p, manuscript_text, experiments, bib, questions, args.current) for p in proposals]
+    not_checked = []
+    if manuscript_text is None:
+        not_checked.append("quotations were not looked up in the manuscript (no --manuscript)")
+    if experiments is None:
+        not_checked.append("the experiments were not checked against any list (no --intent-card or --experiments): "
+                           "'every experiment' is the proposal's own list")
+    if questions is None:
+        not_checked.append("the research questions were not checked against any list (no 研究问题 · Research "
+                           "questions in the card, no --questions): one dropped question would not be seen")
+    if not args.current:
+        not_checked.append("whether Read at is the current version (no --current)")
+    if bib is None:
+        not_checked.append("the precedent was not checked against a bibliography (no --bib)")
+    flagged = sum(1 for r in reports if r["findings"])
+    out = {"proposals": reports, "manuscript_files": [str(f) for f in manuscript_files],
+           "experiments": experiments, "experiments_from": experiments_from,
+           "questions": questions, "questions_from": questions_from,
+           "not_checked": not_checked, "limits": LIMITS, "flagged": flagged}
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        for r in reports:
+            print("%s: %s" % (r["file"], "%d finding(s)" % len(r["findings"]) if r["findings"] else "complete"))
+            for f in r["findings"]:
+                print("  [%s] %s" % (f["kind"], f["detail"]))
+            if r["rows"]:
+                looked = sum(x["pieces_checked"] for x in r["rows"])
+                missing = sum(1 for f in r["findings"] if f["kind"] == "fragment-not-in-manuscript")
+                print("  rows: %d; positioning change: %s; quotations looked up in the manuscript: %s"
+                      % (len(r["rows"]), r.get("positioning"),
+                         "%d, %d not found" % (looked, missing) if manuscript_text is not None else "none"))
+            if r["author_decides"]:
+                print("  for the author to decide: " + ", ".join(r["author_decides"]))
+            if r["absent"]:
+                print("  declared absent: " + ", ".join(r["absent"]))
+        for n in not_checked:
+            print("not checked: " + n)
+        print("%d of %d proposal(s) flagged." % (flagged, len(reports)))
+        print("limits: " + LIMITS)
+    sys.exit(1 if flagged else 0)
+
+
+if __name__ == "__main__":
+    main()

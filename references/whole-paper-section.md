@@ -1,0 +1,123 @@
+# Whole-paper consistency — every proposal, before anyone reads it
+
+A change to a manuscript is judged against the whole paper and all of its experiments, never against the passage it
+changes. This holds for every proposal: a rewrite, a correction, an integration plan, a change made in answer to a
+review comment or a reader panel. It holds for a one-word change as much as for a new paragraph, because the failure it
+prevents is made of small changes.
+
+## Why
+
+On one manuscript the abstract's opening and the first paragraph of the introduction were revised over several
+rounds, a word or a clause at a time, each round answering one reader's comment. Every round passed every check: the
+sentence audit, the ledgers, the reader panel. Each of those reads the sentences that changed, so none of them asked
+what the paper as a whole was now claiming to be, or whether the results and the conclusion still said the same thing.
+Over those rounds the opening grew by about ten lines and the third of the paper's three research questions stopped
+being asked. The author found it on reading, and asked that every change be judged against the whole text and the
+whole set of experiments from then on, and that the toolkit hold the writer to it rather than describe it. The story page of the writing loop (docs/specs/2026-09-28-story-layer.md) came from the same
+kind of failure; this section is the per-change half of it.
+
+## The section
+
+Put it in the proposal, under its own heading, before the rewrites. Copy the block and fill every line; the check
+below reads these headings and labels in either language.
+
+```markdown
+## 全文一致性 · Whole-paper consistency
+
+读的版本 · Read at: <commit, or file and date, of the manuscript you read>
+改动位置 · Changes at: <places this proposal edits, e.g. abstract, intro-first, result:E2>
+定位改动 · Positioning change: 是 / yes 或 否 / no
+为什么不算定位 · Why not positioning: <needed when Changes at names a positioning place and the answer is no>
+
+### 对过的地方 · Checked against
+
+| 位置 · Place | 现在的原文 · Current text (quoted) | 这处改动后 · After this change |
+|---|---|---|
+| title | "…" | consistent |
+| abstract | "…" | consistent |
+| intro-first | "…" | consistent |
+| related-work | "…" | consistent |
+| method-question | "…" | consistent |
+| method-design | "…" | consistent |
+| question:RQ1 | "…" | consistent |
+| result:<experiment> | "…" | consistent |
+| conclusion-first | "…" | consistent |
+| conclusion-last | "…" | consistent |
+
+### 对全文定位的影响 · Effect on positioning
+
+<What the paper is positioned as now, and after this change; or why this change does not move it.>
+
+### 要跟着改的 · Must change with it
+
+- <place>: <what changes there, and how>
+(or: 无 · none)
+
+### 最接近的先例 · Closest precedent
+
+先例 · Precedent: \cite{<key>}
+差别 · Difference: <what this paper does that the precedent does not, or the reverse>
+```
+
+What each part asks:
+
+- **Read at.** The version you read: for a manuscript in git, the commit. A proposal judged against an older version
+  is judged against a different paper, so each round of edits after a commit starts with a new reading.
+- **Changes at.** Where this proposal edits. The places are the row names of the table, or any other words for places
+  the table does not name (a section, a caption).
+- **Checked against.** One row per place, quoting the current text of that place: the title; the abstract (the
+  sentence that carries the claim, or the whole abstract when the change touches it); the first paragraph of the
+  introduction; the related work (the paragraph that sets this work against others); the research question and the
+  design in the method; the result of **each** experiment, one `result:<name>` row each, named as the intent card's
+  experiment-roles table names it; the first and the last sentence of the conclusion. When the intent card lists the
+  paper's research questions (its 研究问题 · Research questions section), each gets its own `question:<name>` row
+  quoting where the paper states it, in place of the single method-question row; a question written `absent:` is a
+  finding, because the paper no longer asks what the author says it asks. Add rows for any other place the change
+  reaches. The third cell says what this change does to that place: `consistent` (一致, nothing to change),
+  `must-change` (跟着改) or `author-decides` (待作者定). A place the manuscript does not have is written
+  `absent: <reason>` in the second cell. Quote from the source file, not the PDF: ligatures and hyphenation in a PDF
+  copy will not be found.
+- **Effect on positioning.** In words: what the paper says it is, now and after this change. "No change" needs its
+  reason.
+- **Must change with it.** Every row marked `must-change`, with what changes there. These are part of the proposal,
+  not a later round.
+- **Closest precedent.** Required for a positioning change: one that moves what the paper claims to be, to contribute
+  or to have found (the title, the contribution, the research question, the headline result, the conclusion's
+  claim). Name the closest published work, cited from the bibliography, and say how this paper differs from it. If
+  the honest difference is small, that is the finding: report it, do not word around it.
+
+## The check
+
+```
+python3 .claude/skills/audit/scripts/audit-whole-paper.py --proposal <proposal.md> \
+    --manuscript <manuscript dir or main file> --intent-card <intent-card.md> --bib <refs.bib> --current <commit>
+```
+
+It reports a finding (exit 1) when the section is missing; when Read at, Changes at or the yes/no is missing; when
+Read at does not name the `--current` commit; when a required row is missing, has no verdict, or quotes too little to
+be a quotation; when a quotation is not in the manuscript as it stands (with `--manuscript`); when an experiment of the
+intent card's experiment-roles table (or of `--experiments`, one name per line) has no result row; when a research
+question of the card (or of `--questions`) has no row, or is written absent; when the effect on positioning is blank;
+when a `must-change`
+row is not listed under Must change with it; when a change at the title, abstract, first paragraph of the
+introduction, research question or conclusion is declared not a positioning change without a reason; and when a
+positioning change names no precedent, no difference, or (with `--bib`) a precedent the bibliography does not hold.
+It exits 2 when there is nothing to examine. The report names what it did not check (no manuscript, no experiment
+list, no bibliography) and ends with its limits.
+
+## The gate: so the rule holds while writing, not only when someone runs the check
+
+A rule that is only written down holds only while the writer remembers it, and the failure this section prevents
+happens exactly when attention is on one sentence. For a manuscript registered with the writing loop
+(`experimental/writing-loop`), `"gates": {"whole_paper": true}` in the workspace's `config.json` makes the loop's
+Claude Code hook enforce it: an edit to the draft, a shell command that writes a draft file, and a `git commit` while the
+draft has changes are refused until the newest proposal in the workspace's `proposals/` passes this check against the
+draft as committed at HEAD, with Read at naming HEAD. The refusal lists what the proposal lacks. The quotations are
+read at HEAD, so the edits of one round can proceed once its proposal passes; the next commit asks for a new one. A
+draft changed some other way blocks the end of the turn once. The hook guards the agent's tool channel: a person
+editing by hand, or a script that builds the draft's path at run time and is not committed, does not pass through it.
+
+What it cannot see: whether a verdict is right (a row marked consistent may not be; the author reads it); whether a
+quotation comes from the place its row names (only that it is in the manuscript); whether the precedent named is the
+closest one; and anything about the change itself, which `audit-sentence-changes.py` reads. A complete section is a
+record that the whole paper was read before the change was proposed. It is not evidence that the change is right.

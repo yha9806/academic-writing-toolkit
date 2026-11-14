@@ -3,13 +3,16 @@
 
   UserPromptSubmit  in a registered manuscript session: append the prompt verbatim to human/comments.jsonl
                     and ask for the explanation block at the end of manuscript replies
-  PreToolUse        in any session: refuse a model write into a registered workspace's human/ (spec T2)
+  PreToolUse        in any session: refuse a model write into a registered workspace's human/ (spec T2); with
+                    gates.whole_paper on, in a registered session refuse an edit to the draft, or a commit that
+                    changes it, until the newest proposal passes the whole-paper consistency check against HEAD
   PostToolUse       in a registered session: a write to the draft or the ledger, or a git command -> update; with
                     gates.rewrites on, after any write tool or shell command the working tree's changed sentences are
                     read and what was flagged is added to the agent's context
   Stop              in a registered session: -> update (the transcript grew); with gates.rewrites on, a flagged rewrite
                     left unhandled in the working tree or the reply blocks the stop once (stop_hook_active then lets it
-                    through and records stop_gate_overridden)
+                    through and records stop_gate_overridden); with gates.whole_paper on, so does a draft changed in
+                    the working tree with no proposal that passes
 
 Field names are the runtime's, read from the Claude Code binary (2.1.252), not from the documentation:
 prompt, tool_name, tool_input, session_id, cwd. The documentation's names have been wrong before, and a
@@ -46,6 +49,7 @@ from loop import health as HL  # noqa: E402
 REGISTRY = C.REGISTRY  # one definition: `loop doctor` checks a workspace against the same file (config.registry_path)
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 GIT_RE = re.compile(r"\bgit\b[^\n;&|]*\b(commit|merge|rebase|cherry-pick|reset|revert|pull|am)\b")
+COMMIT_RE = re.compile(r"\bgit\b[^\n;&|]*\bcommit\b")
 REMINDER = (
     "写作循环：这个会话属于已登记的稿件「{name}」。如果这一轮的回答涉及稿件（改了句子、解释了改动、回应了对稿件的评论），"
     "在回复最后加上不超过六行的解释块：\n"
@@ -546,7 +550,156 @@ def on_pre_tool(payload, regs, now):
                 "permissionDecisionReason": (
                     f"human/ 只能由钩子或界面写入（写作循环 T2）：{hit}。"
                     "作者的原话、反应和批准不由模型写；要记录作者说了什么，引用会话记录即可。")}}
-    return None
+    return whole_paper_pre(payload, regs, now)
+
+
+# ---- the whole-paper gate: no edit to the draft before the whole paper was read for it -------------------------
+# Every check above reads the sentences that changed. On one manuscript a few rounds of one-sentence answers to review
+# comments each passed them all, grew the opening by ten lines and dropped the third of three research questions; no
+# round read the paper as a whole. The author asked that the toolkit constrain the writing itself, not describe it.
+
+def whole_paper_on(cfg):
+    return bool((cfg.get("gates") or {}).get("whole_paper"))
+
+
+def whole_paper_script():
+    """The audit's checker, in the checkout this hook belongs to (AWT_AUDIT_DIR: the copy a red check mutates)."""
+    root = Path(os.environ.get("AWT_ROOT") or Path(__file__).resolve().parents[3])
+    return Path(os.environ.get("AWT_AUDIT_DIR") or root / ".claude" / "skills" / "audit" / "scripts") / "audit-whole-paper.py"
+
+
+def proposals_dir(ws, cfg):
+    g = (cfg.get("gates") or {}).get("whole_paper")
+    d = g.get("proposals") if isinstance(g, dict) else None
+    p = Path(os.path.expanduser(d)) if d else Path(ws) / "proposals"
+    return p if p.is_absolute() else Path(ws) / p
+
+
+def _git_out(top, *args):
+    r = subprocess.run(["git", "-C", str(top), *args], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def draft_at(top, cfg, rev="HEAD"):
+    """The draft's files committed at rev: each listed file, or the newest version a glob names."""
+    out = _git_out(top, "ls-tree", "-r", "--name-only", rev) or ""
+    glob = cfg["draft"]["glob"]
+    rels = [r for r in out.splitlines() if _is_draft(r, glob)]
+    if rels and not isinstance(glob, list):
+        rels = [max(rels, key=C.version_key)]
+    return rels
+
+
+def draft_changed(top, cfg):
+    """True when the working tree or the index holds a change to the draft (a new version file counts)."""
+    glob = cfg["draft"]["glob"]
+    specs = list(glob) if isinstance(glob, list) else [":(glob)" + glob]
+    out = _git_out(top, "status", "--porcelain", "--", *specs)
+    return bool(out and out.strip())
+
+
+def whole_paper_verdict(ws, cfg, top):
+    """None when the newest proposal in the workspace's proposals/ passes audit-whole-paper.py against the draft as
+    committed at HEAD, with Read at naming HEAD; otherwise the reason, said to the agent. Fails closed: a checker
+    that cannot run is a refusal that says so, not a pass."""
+    head = (_git_out(top, "rev-parse", "HEAD") or "").strip()
+    if not head:
+        return f"全文一致性门：{top} 读不到 HEAD，这次改动没法对着全文核。"
+    pdir = proposals_dir(ws, cfg)
+    props = sorted((p for p in pdir.glob("*.md") if p.is_file()), key=lambda p: p.stat().st_mtime) if pdir.is_dir() else []
+    tell = (f"提案放在 {pdir}，带「全文一致性 · Whole-paper consistency」一节，读的版本写 HEAD {head[:7]}；"
+            f"模板与理由见 references/whole-paper-section.md。")
+    if not props:
+        return "全文一致性门：改稿之前先写提案，对过全文和全部实验再动手。" + tell
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("awt_whole_paper", whole_paper_script())
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        rels = draft_at(top, cfg)
+        if not rels:
+            return f"全文一致性门：HEAD {head[:7]} 里没有草稿文件（{cfg['draft']['glob']}），没法对着全文核。"
+        text = "".join(mod.flatten(_git_out(top, "show", f"{head}:{r}") or "", r.endswith(".tex")) for r in rels)
+        card = (cfg.get("target") or {}).get("intent_card")
+        card = Path(os.path.expanduser(card)) if card else None
+        experiments = questions = None
+        if card and card.is_file():
+            experiments, questions = mod.experiments_from_card(card) or None, mod.questions_from_card(card)
+        g = (cfg.get("gates") or {}).get("whole_paper")
+        bib = None
+        if isinstance(g, dict) and g.get("bib"):
+            bp = Path(os.path.expanduser(g["bib"]))
+            bp = bp if bp.is_absolute() else Path(top) / bp
+            bib = mod.bib_keys(bp) if bp.is_file() else set()
+        r = mod.check(props[-1], text, experiments, bib, questions, head)
+    except Exception as e:  # noqa: BLE001 -- an audit that did not run is not a pass
+        HL.record_event(ws, "hook_error", f"全文一致性门：{type(e).__name__}：{e}")
+        return f"全文一致性门自己坏了（{type(e).__name__}：{e}），这次改动没有核；修好它再改稿。"
+    if not r["findings"]:
+        return None
+    items = "；".join(f"[{f['kind']}] {f['detail']}" for f in r["findings"][:5])
+    more = f"（另有 {len(r['findings']) - 5} 条）" if len(r["findings"]) > 5 else ""
+    return (f"全文一致性门：最新的提案 {props[-1].name} 没过（{len(r['findings'])} 条）：{items}{more}。"
+            f"补的是提案：标了要跟着改的地方属于这次改动，不留到下一轮。" + tell)
+
+
+def _draft_target(tool, ti, payload, cfg):
+    """(top, what) when this tool call writes the draft or commits a change to it; (None, None) otherwise."""
+    cwd = payload.get("cwd")
+    if tool in WRITE_TOOLS:
+        t = _target(tool, ti, cwd)
+        # a session named by id that runs elsewhere: the path counts against the manuscript's checkout, as in PostToolUse
+        by_id = payload.get("session_id") in C.session_ids(cfg) and not _under(cwd, cfg["transcripts"]["cwd_prefix"])
+        top = _manuscript_top(t, cfg) if t and by_id else toplevel(cwd)
+        if t and top and _under(t, top) and _is_draft(os.path.relpath(_real(t), _real(top)).replace(os.sep, "/"),
+                                                      cfg["draft"]["glob"]):
+            return top, t
+        return None, None
+    if tool != "Bash":
+        return None, None
+    cmd, top = ti.get("command") or "", toplevel(cwd)
+    if not top:
+        return None, None
+    if COMMIT_RE.search(cmd) and draft_changed(top, cfg):
+        return top, "git commit"
+    glob = cfg["draft"]["glob"]
+    import glob as G
+    files = [os.path.join(top, g) for g in glob] if isinstance(glob, list) else G.glob(os.path.join(top, glob))
+    for f in files:
+        hit = _shell_write_hit(cmd, f, cwd)
+        if hit:
+            return top, hit
+    return None, None
+
+
+def whole_paper_pre(payload, regs, now):
+    ws, cfg = session_ws(payload, regs)
+    if ws is None or not whole_paper_on(cfg):
+        return None
+    top, what = _draft_target(payload.get("tool_name"), payload.get("tool_input"), payload, cfg)
+    if not top:
+        return None
+    reason = whole_paper_verdict(ws, cfg, top)
+    if not reason:
+        return None
+    HL.record_event(ws, "whole_paper_denied", f"{payload.get('tool_name')} → {what}", now=now)
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
+def whole_paper_stop(payload, ws, cfg, now):
+    """A draft changed in the working tree by a path the PreToolUse gate cannot see (a script, a shell variable) with
+    no passing proposal blocks the stop once, as the rewrite gate does."""
+    top = toplevel(payload.get("cwd")) or cfg.get("repo")
+    if not top or not draft_changed(top, cfg):
+        return None
+    reason = whole_paper_verdict(ws, cfg, top)
+    if not reason:
+        return None
+    if payload.get("stop_hook_active"):
+        HL.record_event(ws, "stop_gate_overridden", reason[:300], now=now)
+        return None
+    return {"decision": "block", "reason": "草稿改了，但" + reason}
 
 
 def _manuscript_top(t, cfg):
@@ -654,6 +807,8 @@ def on_stop(payload, regs, now, spawn):
         ensure_producer(ws)
         if (cfg.get("gates") or {}).get("rewrites"):
             out = stop_gate(payload, ws, cfg, now)
+        if out is None and whole_paper_on(cfg):
+            out = whole_paper_stop(payload, ws, cfg, now)
     finally:
         spawn(ws, "stop" if out is None else "stop:blocked")
     return out

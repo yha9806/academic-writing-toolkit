@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/test.sh — runs the regression test suite (255 automated tests, labelled T2-T273: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251 and T253 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
+# scripts/test.sh — runs the regression test suite (256 automated tests, labelled T2-T276: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251 and T253 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma + T276 a proposal is judged against the whole paper) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
 # Self-contained; saves and restores any state it mutates.
 # Exit 0 if all tests pass, 1 if any fail. CI-suitable.
 # Note: pipefail is intentionally NOT enabled. Several tests assert that a
@@ -7836,6 +7836,194 @@ assert list(d) == ["main.tex#tabular1"] and d["main.tex#tabular1"]["fingerprint"
 EOF
 }
 
+test_T276() {
+    # A proposal is judged against the whole paper, not the passage it changes. On one manuscript the abstract's
+    # opening was revised over several rounds, a clause at a time, each round answering one comment and passing every
+    # sentence check; no round asked what the paper was now positioned as. audit-whole-paper.py checks that each
+    # proposal carries its 全文一致性 · Whole-paper consistency section, filled in and quoting the manuscript as it
+    # stands. A complete proposal passes; each planted gap is reported as its own finding and nothing else; Chinese
+    # labels and a Chinese manuscript read the same; every research question listed needs its own row; a proposal read
+    # at another commit is read again; and nothing to examine exits 2.
+    python3 - ".claude/skills/audit/scripts/audit-whole-paper.py" <<'PYEOF'
+import json, pathlib, subprocess, sys, tempfile, shutil
+S = sys.argv[1]
+d = pathlib.Path(tempfile.mkdtemp())
+(d / "ms").mkdir()
+(d / "ms" / "main.tex").write_text(r"""\title{Wells That Run Dry: A County Survey}
+\begin{abstract}
+We survey dry wells across one county and find that shallow wells failed on 12\% of nights.
+\end{abstract}
+\section{Introduction}
+Farmers in the county rely on shallow wells, and a dry night costs a harvest.
+\section{Related work}
+Earlier surveys counted wells but did not record which nights they failed \cite{smith2020}.
+\section{Method}
+We ask whether well depth predicts failure. We logged every pump nightly for two seasons.
+\section{Results}
+Shallow wells failed on 12\% of nights. Deep wells failed on 2\% of nights.
+\section{Conclusion}
+Depth predicts failure in this county. We did not test other counties.
+""")
+(d / "refs.bib").write_text("@article{smith2020,\n title={Wells},\n}\n")
+(d / "card.md").write_text("""# Intent card
+## 实验角色 · Experiment roles
+| # | Experiment or section | Role | Serves | Where it goes | 现状 |
+|---|---|---|---|---|---|
+| 1 | Shallow wells | core | M1 | main text | 未核 |
+| 2 | Deep wells | credibility | M1 | main text | 未核 |
+""")
+good = r"""# Proposal
+
+## 全文一致性 · Whole-paper consistency
+
+读的版本 · Read at: main.tex at commit abc1234
+改动位置 · Changes at: abstract (claim sentence)
+定位改动 · Positioning change: 是 / yes
+
+### 对过的地方 · Checked against
+
+| 位置 · Place | 现在的原文 · Current text | 这处改动后 · After this change |
+|---|---|---|
+| title | "Wells That Run Dry: A County Survey" | consistent |
+| abstract | "shallow wells failed on 12\% of nights" | consistent |
+| intro-first | "Farmers in the county rely on shallow wells" | consistent |
+| related-work | "Earlier surveys counted wells but did not record which nights" | consistent |
+| method-question | "We ask whether well depth predicts failure." | consistent |
+| method-design | "We logged every pump nightly for two seasons." | consistent |
+| result:Shallow wells | "Shallow wells failed on 12% of nights." | consistent |
+| result:Deep wells | "Deep wells failed on 2\% of nights." | must-change |
+| conclusion-first | "Depth predicts failure in this county." | author-decides |
+| conclusion-last | "We did not test other counties." | consistent |
+
+### 对全文定位的影响 · Effect on positioning
+
+Before: a survey of failure counts. After: a claim that depth predicts failure, which the deep-well result must carry.
+
+### 要跟着改的 · Must change with it
+
+- result:Deep wells: report it beside the shallow rate in the abstract.
+
+### 最接近的先例 · Closest precedent
+
+先例 · Precedent: \cite{smith2020}
+差别 · Difference: they counted wells; we record which nights each failed.
+"""
+deep_row = '| result:Deep wells | "Deep wells failed on 2\\% of nights." | must-change |\n'
+follow = "- result:Deep wells: report it beside the shallow rate in the abstract."
+assert deep_row in good and follow in good
+
+def run(text, *extra, full=True):
+    f = d / "p.md"
+    f.write_text(text)
+    args = ["--manuscript", str(d / "ms"), "--intent-card", str(d / "card.md"), "--bib", str(d / "refs.bib")] if full else []
+    r = subprocess.run([sys.executable, S, "--proposal", str(f), "--json", *args, *extra], capture_output=True, text=True)
+    kinds = [x["kind"] for x in json.loads(r.stdout)["proposals"][0]["findings"]] if r.stdout else None
+    return r.returncode, kinds, r
+
+code, kinds, r = run(good)
+assert (code, kinds) == (0, []), (code, kinds, r.stdout[-800:], r.stderr)
+plants = {
+    "section-missing": good.replace("## 全文一致性 · Whole-paper consistency", "## Notes"),
+    "location-missing": good.replace('| conclusion-last | "We did not test other counties." | consistent |\n', ""),
+    "fragment-not-in-manuscript": good.replace("on 2\\% of nights.\"", "on 5\\% of nights.\""),
+    "precedent-missing": good.split("### 最接近的先例")[0],
+    "follow-up-unlisted": good.replace(follow, "- 无 · none"),
+    "positioning-unexplained": good.replace("Positioning change: 是 / yes", "Positioning change: 否 / no"),
+    "experiment-missing": good.replace(deep_row, "").replace(follow, "- 无 · none"),
+    "precedent-not-in-bib": good.replace("\\cite{smith2020}\n差别", "\\cite{jones2019}\n差别"),
+    "verdict-missing": good.replace('other counties." | consistent |', 'other counties." |  |'),
+    "fragment-too-short": good.replace('"Farmers in the county rely on shallow wells"', '"…"'),
+    "positioning-undeclared": good.replace("Positioning change: 是 / yes", "Positioning change: 是 / yes 或 否 / no"),
+    "positioning-effect-missing": good.replace("Before: a survey of failure counts. After: a claim that depth predicts "
+                                               "failure, which the deep-well result must carry.", "<what it is now>"),
+    "read-at-missing": good.replace("读的版本 · Read at: main.tex at commit abc1234\n", ""),
+    "difference-missing": good.replace("差别 · Difference: they counted wells; we record which nights each failed.",
+                                       "差别 · Difference:"),
+    "changes-at-missing": good.replace("Changes at: abstract (claim sentence)", "Changes at: <places>"),
+    }
+for want, text in plants.items():
+    assert text != good, want
+    code, kinds, r = run(text)
+    assert code == 1 and kinds == [want], (want, code, kinds, r.stderr)
+# one listed result does not cover another: "result" alone names no row
+code, kinds, _ = run(good.replace('12% of nights." | consistent |', '12% of nights." | must-change |'))
+assert code == 1 and kinds == ["follow-up-unlisted"], kinds
+# without the manuscript, the card and the bibliography it says what it did not check
+code, kinds, r = run(good, full=False)
+assert code == 0, (code, kinds)
+nc = json.loads(r.stdout)["not_checked"]
+assert len(nc) == 5 and any("manuscript" in x for x in nc) and any("research questions" in x for x in nc), nc
+
+# research questions and the version read: three questions listed, the proposal answers to two of them (the
+# manuscript this comes from lost its third question over a few one-sentence rounds); one row "RQ" cannot stand for
+# all three; a question written absent is a finding; a proposal read at another commit is read again
+(d / "rq.txt").write_text("RQ1: does depth predict failure\nRQ2: do failures cluster\nRQ3: does it reach other counties\n")
+mq = '| method-question | "We ask whether well depth predicts failure." | consistent |\n'
+assert mq in good
+two = (mq.replace("method-question", "question:RQ1")
+       + '| question:RQ2 | "We logged every pump nightly for two seasons." | consistent |\n')
+code, kinds, _ = run(good.replace(mq, two), "--questions", str(d / "rq.txt"))
+assert code == 1 and kinds == ["question-missing"], kinds
+code, kinds, _ = run(good.replace(mq, two + '| question:RQ3 | "We did not test other counties." | consistent |\n'),
+                     "--questions", str(d / "rq.txt"))
+assert (code, kinds) == (0, []), kinds
+code, kinds, _ = run(good.replace(mq, mq.replace("method-question", "question:RQ")), "--questions", str(d / "rq.txt"))
+assert kinds == ["question-missing"] * 3, kinds
+code, kinds, _ = run(good.replace(mq, two + '| question:RQ3 | absent: dropped from the introduction | consistent |\n'),
+                     "--questions", str(d / "rq.txt"))
+assert kinds == ["question-absent"], kinds
+code, kinds, _ = run(good, "--current", "abc1234deadbeef")
+assert (code, kinds) == (0, []), kinds
+code, kinds, _ = run(good, "--current", "0123456deadbeef")
+assert code == 1 and kinds == ["read-at-stale"], kinds
+
+# Chinese labels, verdicts and manuscript: a quotation across a line break, a comment that is not text
+(d / "zh").mkdir()
+(d / "zh" / "main.tex").write_text("\\title{干井调查}\n\\begin{abstract}\n我们调查了一个县的干井，发现浅井在百分之十二的夜里\n"
+                                   "失灵。% 注释：不算正文\n\\end{abstract}\n\\section{引言}\n县里的农户靠浅井灌溉，一夜干井就误一季收成。\n"
+                                   "\\section{结论}\n井深能预测失灵。我们没有测别的县。\n")
+zh = """## 全文一致性
+读的版本：main.tex，2026-11-14
+改动位置：第三节第二段
+定位改动：否
+### 对过的地方
+| 位置 | 现在的原文 | 这处改动后 |
+|---|---|---|
+| 题目 | 「干井调查」 | 一致 |
+| 摘要 | 「发现浅井在百分之十二的夜里失灵」 | 一致 |
+| 引言第一段 | 「县里的农户靠浅井灌溉，一夜干井就误一季收成」 | 一致 |
+| 相关工作 | 无此节：短文没有单列相关工作 | 一致 |
+| 研究问题 | 无此节：问题写在引言里 | 一致 |
+| 研究设计 | 无此节：本例略 | 一致 |
+| 实验：浅井 | 「浅井在百分之十二的夜里失灵」 | 跟着改 |
+| 结论第一句 | 「井深能预测失灵。」 | 待作者定 |
+| 结论最后一句 | 「我们没有测别的县。」 | 一致 |
+### 对全文定位的影响
+不变：改的是第三节的一句说明，题目、摘要和结论说的仍是同一件事。
+### 要跟着改的
+- 实验：浅井：结果节补上夜数的分母。
+"""
+def zrun(text):
+    f = d / "zh" / "p.md"
+    f.write_text(text)
+    r = subprocess.run([sys.executable, S, "--proposal", str(f), "--manuscript", str(d / "zh" / "main.tex"), "--json"],
+                       capture_output=True, text=True)
+    return r.returncode, [x["kind"] for x in json.loads(r.stdout)["proposals"][0]["findings"]]
+assert zrun(zh) == (0, []), zrun(zh)
+assert zrun(zh.replace("改动位置：第三节第二段", "改动位置：摘要第一句")) == (1, ["positioning-unexplained"])
+assert zrun(zh.replace("「我们没有测别的县。」", "「我们测了别的县。」")) == (1, ["fragment-not-in-manuscript"])
+
+# nothing to examine
+(d / "empty").mkdir()
+for argv in (["--proposal", str(d / "empty")], ["--proposal", str(d / "none.md")],
+             ["--proposal", str(d / "p.md"), "--manuscript", str(d / "nowhere")],
+             ["--proposal", str(d / "p.md"), "--intent-card", str(d / "refs.bib")]):
+    r = subprocess.run([sys.executable, S, *argv], capture_output=True, text=True)
+    assert r.returncode == 2, (argv, r.returncode, r.stdout, r.stderr)
+shutil.rmtree(d)
+PYEOF
+}
+
 run_test "T253 float reviews: a tabular in the running text is its own item, and one inside a float or its input is not listed twice" test_T253
 run_test "T254 claim ledger: a supplement outside --base-dir is read with --also-file, two ledgers together" test_T254
 run_test "T255 number ledger: two ledgers read together, each counting its copies in its own files" test_T255
@@ -7857,6 +8045,7 @@ run_test "T270 prose fingerprint: speculate, speculation and speculative in ever
 run_test "T271 claim positioning: word forms of one method share one source (preregistered, preregistration)" test_T271
 run_test "T272 a number set as 4{,}120 reads as 4,120, and \\, is a space, not a comma" test_T272
 run_test "T273 the comma inside 4,120 groups digits and is not counted as a comma" test_T273
+run_test "T276 whole-paper consistency: a proposal quotes every place it was judged against, and each planted gap is reported" test_T276
 
 header ""
 if [[ "$RUN_RETIRED" == "1" ]]; then
