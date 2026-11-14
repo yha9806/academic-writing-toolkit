@@ -126,8 +126,16 @@ repository. The refusal lists what the proposal lacks. The quotations are read a
 proceed once its proposal passes; the next commit asks for a new one. A draft changed some other way blocks the end of
 the turn once. `{"whole_paper": {"also": ["supplement.tex"], "proposals": "<dir>", "bib": "refs.bib"}}` adds files the
 paper is made of besides the draft (read at HEAD with it), moves the proposals, and checks a positioning change's
-precedent against the bibliography. The hook guards the agent's tool channel: a person editing by hand, or a script that
-builds the draft's path at run time and is not committed, does not pass through it.
+precedent against the bibliography; an `also` entry written `<commit>:<path>` is read from that commit (a title kept in
+a build skeleton outside the draft's tree). `"gate_only": true` registers a manuscript for the gate alone: for its
+sessions the hook records no prompt, injects no reminder and starts no update, and only the gate acts. The hook guards
+the agent's tool channel: a person editing by hand, or a script that builds the draft's path at run time and is not
+committed, does not pass through it.
+
+To switch the gate off, set `"whole_paper": false` under `"gates"` in the workspace's `config.json` (the next tool call
+reads it; nothing else needs restarting), or delete the workspace's line from `~/.awt/loop-workspaces`. A gate that
+cannot run (its checker missing or broken) refuses and says so; switching it off is the way past it, not editing the
+hook.
 
 What it cannot see: whether a verdict is right (a row marked consistent may not be; the author reads it); whether a
 quotation comes from the place its row names (only that it is in the manuscript); whether a named result or data file

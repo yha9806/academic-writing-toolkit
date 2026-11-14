@@ -1355,6 +1355,15 @@ MUTATIONS = [
      '        r = mod.check(props[-1], text, experiments, bib, questions, head, None)', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
     ("wholepaper", 'hooks/loop_hook.py', '        also = [a for a in (g.get("also") or [] if isinstance(g, dict) else []) if isinstance(a, str)]',
      '        also = []', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
+    # 只开门模式（CVPR27 打开门，2026-11-14）：只开门的工作区不记录、不提醒、不更新；拿掉判断，对应测试必须变红。
+    ("wholepaper", 'hooks/loop_hook.py', '    if ws is not None and gate_only(cfg):\n        return None  # registered',
+     '    if False:\n        return None  # registered', 'test_hooks.GateOnlyTest.test_the_gate_holds_and_nothing_else_of_the_loop_runs'),
+    ("wholepaper", 'hooks/loop_hook.py', '    if gate_only(cfg):  # no update, no producer', '    if False:  # no update, no producer',
+     'test_hooks.GateOnlyTest.test_the_gate_holds_and_nothing_else_of_the_loop_runs'),
+    ("wholepaper", 'hooks/loop_hook.py', '    if ws is None or gate_only(cfg):\n        return None', '    if ws is None:\n        return None',
+     'test_hooks.GateOnlyTest.test_the_gate_holds_and_nothing_else_of_the_loop_runs'),
+    ("wholepaper", 'hooks/loop_hook.py', '_git_out(top, "show", a if ":" in a else f"{head}:{a}")', '_git_out(top, "show", f"{head}:{a}")',
+     'test_hooks.GateOnlyTest.test_a_file_kept_at_a_fixed_commit_is_read_with_the_draft'),
     ("wholepaper", 'skill:audit/scripts/audit-whole-paper.py', '            if missing_path(tok, root):\n                add("data-not-found"',
      '            if False:\n                add("data-not-found"', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
 ]

@@ -868,6 +868,59 @@ class WholePaperGateTest(unittest.TestCase):
             self.assertIn("坏了", reason or "")
 
 
+class GateOnlyTest(unittest.TestCase):
+    """A workspace registered for the whole-paper gate alone ("gate_only"): the gate holds, and nothing else of the loop
+    runs for its sessions (no recorded prompt, no reminder, no update, no producer). A manuscript close to a deadline gets
+    the gate without the rest."""
+
+    def setup_gate_only(self, root):
+        repo, ws, _regs, head = setup_whole(root)
+        cfg = C.load(ws)
+        cfg["gate_only"] = True
+        C.save(ws, cfg)
+        regs, _bad = LH.registry(str(Path(root) / "registry"))
+        return repo, ws, regs, head
+
+    def test_the_gate_holds_and_nothing_else_of_the_loop_runs(self):
+        with TempDir() as root:
+            repo, ws, regs, head = self.setup_gate_only(root)
+            self.assertIsNone(LH.handle(prompt_payload(repo), regs), "no reminder is injected")
+            self.assertFalse((Path(ws) / "human" / "comments.jsonl").exists(), "the prompt is not recorded")
+            spy = Spy()
+            draft = Path(repo) / "drafts/DRAFT-v1.md"
+            self.assertIsNone(LH.handle(tool_payload("PostToolUse", repo, "Edit", {"file_path": str(draft)}), regs, spawn=spy))
+            self.assertIsNone(LH.handle(stop_payload(repo), regs, spawn=spy))
+            self.assertIsNone(LH.handle(dict(stop_payload(repo), hook_event_name="StopFailure"), regs, spawn=spy))
+            self.assertEqual(spy.calls, [], "no update is started")
+            self.assertTrue(denied(LH.handle(edit(repo), regs)), "the gate itself still holds")
+            draft.write_text(draft.read_text(encoding="utf-8").replace("Intro two.", "Intro three."), encoding="utf-8")
+            out = LH.handle(stop_payload(repo), regs, spawn=spy)
+            self.assertEqual((out or {}).get("decision"), "block", out)
+            self.assertEqual(spy.calls, [])
+            propose(ws, wp_text(f"commit {head[:7]}"))
+            self.assertIsNone(LH.handle(edit(repo), regs))
+            self.assertIsNone(LH.handle(stop_payload(repo), regs, spawn=spy))
+
+    def test_a_file_kept_at_a_fixed_commit_is_read_with_the_draft(self):
+        with TempDir() as root:
+            repo, ws, regs, _ = setup_whole(root)
+            (Path(repo) / "skeleton.tex").write_text("\\title{Bridges That Crack Slowly}\n", encoding="utf-8")
+            git(repo, "add", "skeleton.tex")
+            git(repo, "commit", "-q", "-m", "skeleton")
+            old = git(repo, "rev-parse", "HEAD")
+            git(repo, "rm", "-q", "skeleton.tex")
+            git(repo, "commit", "-q", "-m", "the skeleton leaves the tree")
+            head = git(repo, "rev-parse", "HEAD")
+            rows = [r if r[0] != "title" else ("title", '"Bridges That Crack Slowly"') for r in WP_ROWS]
+            propose(ws, wp_text(f"commit {head[:7]}", rows))
+            self.assertIn("[fragment-not-in-manuscript] title", denied(LH.handle(edit(repo), regs)) or "")
+            cfg = C.load(ws)
+            cfg["gates"] = {"whole_paper": {"also": [f"{old[:9]}:skeleton.tex"]}}
+            C.save(ws, cfg)
+            regs, _bad = LH.registry(str(Path(root) / "registry"))
+            self.assertIsNone(LH.handle(edit(repo), regs))
+
+
 class BrokenCoverageModuleTest(unittest.TestCase):
     """The rewrite gate imports coverage inside the call. When coverage cannot be imported, the human/ guard still
     refuses, and the Stop gate says it is down rather than letting the turn end as if checked."""

@@ -14,6 +14,11 @@
                     through and records stop_gate_overridden); with gates.whole_paper on, so does a draft changed in
                     the working tree with no proposal that passes
 
+A workspace with "gate_only": true is registered for the whole-paper gate alone: for its sessions the hooks record no
+prompt, inject no reminder, start no update and no notch producer, and run no rewrite gate; they apply the gate (and the
+human/ guard, which every registered workspace has) and nothing else. It is how a manuscript gets the gate without the
+rest of the loop.
+
 Field names are the runtime's, read from the Claude Code binary (2.1.252), not from the documentation:
 prompt, tool_name, tool_input, session_id, cwd. The documentation's names have been wrong before, and a
 hook reading a field that is never sent does nothing, looks normal, and passes every test written from the
@@ -500,6 +505,8 @@ def through_willow(ws, cfg, payload, role, line, now):
 
 def on_prompt(payload, regs, now):
     ws, cfg = session_ws(payload, regs)
+    if ws is not None and gate_only(cfg):
+        return None  # registered for the gate alone: the author's words are not recorded, nothing is injected
     if ws is None:
         said = []
         for hws, hcfg in history_wss(payload, regs):
@@ -562,6 +569,11 @@ def whole_paper_on(cfg):
     return bool((cfg.get("gates") or {}).get("whole_paper"))
 
 
+def gate_only(cfg):
+    """Registered for the whole-paper gate and nothing else of the loop (no recording, reminders or updates)."""
+    return bool(cfg.get("gate_only"))
+
+
 def whole_paper_script():
     """The audit's checker, in the checkout this hook belongs to (AWT_AUDIT_DIR: the copy a red check mutates)."""
     root = Path(os.environ.get("AWT_ROOT") or Path(__file__).resolve().parents[3])
@@ -620,9 +632,12 @@ def whole_paper_verdict(ws, cfg, top):
         if not rels:
             return f"全文一致性门：HEAD {head[:7]} 里没有草稿文件（{cfg['draft']['glob']}），没法对着全文核。"
         g = (cfg.get("gates") or {}).get("whole_paper")
-        # the supplement and other files the paper is made of besides the draft, read at HEAD like the draft
+        # the supplement and other files the paper is made of besides the draft, read at HEAD like the draft; "<rev>:<path>"
+        # reads one from a fixed commit (a title kept in a build skeleton outside the draft's tree)
         also = [a for a in (g.get("also") or [] if isinstance(g, dict) else []) if isinstance(a, str)]
-        text = "".join(mod.flatten(_git_out(top, "show", f"{head}:{r}") or "", r.endswith(".tex")) for r in rels + also)
+        text = "".join(mod.flatten(_git_out(top, "show", f"{head}:{r}") or "", r.endswith(".tex")) for r in rels)
+        text += "".join(mod.flatten(_git_out(top, "show", a if ":" in a else f"{head}:{a}") or "", a.endswith(".tex"))
+                        for a in also)
         card = (cfg.get("target") or {}).get("intent_card")
         card = Path(os.path.expanduser(card)) if card else None
         experiments = questions = None
@@ -723,7 +738,7 @@ def _is_draft(rel, glob):
 
 def on_post_tool(payload, regs, now, spawn):
     ws, cfg = session_ws(payload, regs)
-    if ws is None:
+    if ws is None or gate_only(cfg):
         return None
     tool, ti = payload.get("tool_name"), payload.get("tool_input")
     if not isinstance(ti, dict):
@@ -804,6 +819,8 @@ def on_stop(payload, regs, now, spawn):
     ws, cfg = session_ws(payload, regs)
     if ws is None:
         return None
+    if gate_only(cfg):  # no update, no producer: only the gate may hold the turn
+        return whole_paper_stop(payload, ws, cfg, now) if whole_paper_on(cfg) else None
     out = None
     try:
         ensure_producer(ws)
@@ -819,8 +836,8 @@ def on_stop(payload, regs, now, spawn):
 def on_stop_failure(payload, regs, now, spawn):
     """An API error ended the turn (Claude Code fires StopFailure instead of Stop; its output is ignored). The turn is
     over, so the notch stops saying "running"; it was not finished, so no landing card. No gate: nothing can be blocked."""
-    ws, _cfg = session_ws(payload, regs)
-    if ws is not None:
+    ws, cfg = session_ws(payload, regs)
+    if ws is not None and not gate_only(cfg):
         spawn(ws, "stop:error")
     return None
 
