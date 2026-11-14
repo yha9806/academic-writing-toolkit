@@ -832,6 +832,26 @@ class WholePaperGateTest(unittest.TestCase):
             propose(ws, wp_text(f"commit {head[:7]}"))
             self.assertIsNone(bash("git commit -am x"))
 
+    def test_a_command_that_only_reads_the_draft_passes_and_one_that_writes_it_does_not(self):
+        # Live use, 2026-11-14: copying the draft out to a scratch build to set and measure new sentences was refused.
+        # Reading the draft is not writing it; a script that changes it by a path it does not name is the Stop gate's.
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            bash = lambda c: LH.handle(tool_payload("PreToolUse", repo, "Bash", {"command": c}), regs)
+            reads = ["cp drafts/DRAFT-v1.md /tmp/scratch-copy.md && latexmk -pdf main.tex",
+                     "diff drafts/DRAFT-v1.md /tmp/x", "sed s/One/Uno/ drafts/DRAFT-v1.md > /tmp/y",
+                     "python3 build.py drafts/DRAFT-v1.md /tmp/out", "git show HEAD:drafts/DRAFT-v1.md > /tmp/z",
+                     "git diff drafts/DRAFT-v1.md", "wc -l drafts/*.md", "rsync -a drafts/DRAFT-v1.md /tmp/build/"]
+            for c in reads:
+                self.assertIsNone(bash(c), c)
+            writes = ["cp /tmp/x.md drafts/DRAFT-v1.md", "cp /tmp/DRAFT-v1.md drafts/", "echo x > drafts/DRAFT-v1.md",
+                      "echo x >> drafts/DRAFT-v1.md", "printf x | tee drafts/DRAFT-v1.md", "sed -i '' s/a/b/ drafts/*.md",
+                      "LC_ALL=C sed -i.bak s/a/b/ drafts/DRAFT-v1.md", "perl -pi -e s/a/b/ drafts/DRAFT-v1.md",
+                      "mv drafts/DRAFT-v1.md /tmp/", "git checkout -- drafts/DRAFT-v1.md",
+                      "git -C . restore drafts/DRAFT-v1.md", "dd if=/tmp/x of=drafts/DRAFT-v1.md"]
+            for c in writes:
+                self.assertTrue(denied(bash(c)), c)
+
     def test_a_draft_changed_by_a_script_blocks_the_stop_once(self):
         with TempDir() as root:
             repo, ws, regs, head = setup_whole(root)

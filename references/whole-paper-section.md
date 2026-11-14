@@ -119,12 +119,16 @@ bibliography) and ends with its limits.
 A rule that is only written down holds only while the writer remembers it, and the failure this section prevents
 happens exactly when attention is on one sentence. For a manuscript registered with the writing loop
 (`experimental/writing-loop`), `"gates": {"whole_paper": true}` in the workspace's `config.json` makes the loop's
-Claude Code hook enforce it: an edit to the draft, a shell command that writes a draft file, and a `git commit` while the
+Claude Code hook enforce it: an edit to the draft, a shell command that plainly writes a draft file (a redirection or
+`tee` into it, `sed -i` on it, a copy or move onto it, `git checkout` of it), and a `git commit` while the
 draft has changes are refused until the newest proposal in the workspace's `proposals/` passes this check against the
 draft as committed at HEAD, with Read at naming HEAD and result and data files looked up in the manuscript's
 repository. The refusal lists what the proposal lacks. The quotations are read at HEAD, so the edits of one round can
 proceed once its proposal passes; the next commit asks for a new one. A draft changed some other way blocks the end of
-the turn once. `{"whole_paper": {"also": ["supplement.tex"], "proposals": "<dir>", "bib": "refs.bib"}}` adds files the
+the turn once. A command that only reads the draft passes: copying it out to a scratch build to set and
+measure new sentences is not an edit (it was refused once, in live use, and the rule was narrowed for it); a script or
+a compiler that names the draft is taken to read it, and what it changes is caught at the end of the turn and at the
+commit. `{"whole_paper": {"also": ["supplement.tex"], "proposals": "<dir>", "bib": "refs.bib"}}` adds files the
 paper is made of besides the draft (read at HEAD with it), moves the proposals, and checks a positioning change's
 precedent against the bibliography; an `also` entry written `<commit>:<path>` is read from that commit (a title kept in
 a build skeleton outside the draft's tree). `"gate_only": true` registers a manuscript for the gate alone: for its

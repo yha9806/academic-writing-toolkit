@@ -682,11 +682,99 @@ def _draft_target(tool, ti, payload, cfg):
     glob = cfg["draft"]["glob"]
     import glob as G
     files = [os.path.join(top, g) for g in glob] if isinstance(glob, list) else G.glob(os.path.join(top, glob))
-    for f in files:
-        hit = _shell_write_hit(cmd, f, cwd)
-        if hit:
-            return top, hit
-    return None, None
+    hit = _draft_write_hit(cmd, files, cwd)
+    return (top, hit) if hit else (None, None)
+
+
+# What writes a draft file, for the whole-paper gate. Narrower than the human/ guard on purpose: the guard refuses all
+# but known reads, since nobody may write there; the draft is the author's session's daily work, and a command that
+# only reads it must pass. In live use (2026-11-14) `cp sec/5_conclusion.tex $SP/concl216.tex`, copying the draft out
+# to a scratch build, was refused as a write. Only an unambiguous write counts here: a redirection or tee into a draft
+# file, sed/perl/ruby -i on one, a copy or link whose destination is one, mv/rm/touch/truncate naming one, dd of= one,
+# and git checkout/restore/reset/apply/mv/rm/stash/clean naming one. A script or a compiler that names the draft is
+# taken to read it; whatever a command changes by a path it does not name is seen by the Stop gate and the commit gate.
+DEST_WRITERS = {"cp", "install", "rsync", "ln", "ditto", "scp"}
+ANY_ARG_WRITERS = {"mv", "rm", "unlink", "truncate", "touch", "shred", "tee"}
+IN_PLACE = {"sed", "gsed", "perl", "ruby"}
+GIT_TREE_WRITES = {"checkout", "restore", "reset", "apply", "mv", "rm", "stash", "clean", "switch"}
+PREFIX_COMMANDS = {"env", "command", "sudo", "time", "nohup", "nice"}
+
+
+def _names_draft(word, files, cwd):
+    """A word naming one of the draft files: a path (absolute, ~, relative to cwd) or a basename glob (sec/*.tex)."""
+    tok = _unquote(word)
+    if any(c in tok for c in "*?["):
+        p = os.path.expanduser(tok)
+        if not os.path.isabs(p):
+            if not isinstance(cwd, str):
+                return False
+            p = os.path.join(cwd, p)
+        pat = os.path.join(_real(os.path.dirname(p)), os.path.basename(p))
+        return any(fnmatch.fnmatch(_real(f), pat) for f in files)
+    return any(_resolves_under(tok, f, cwd) for f in files)
+
+
+def _is_draft_dir(word, files, cwd):
+    """A word naming the directory a draft file sits in (a copy into it can land on the draft)."""
+    p = os.path.expanduser(_unquote(word))
+    if "/" not in p or (not os.path.isabs(p) and not isinstance(cwd, str)):
+        return False
+    p = p if os.path.isabs(p) else os.path.join(cwd, p)
+    return os.path.isdir(p) and any(_real(os.path.dirname(f)) == _real(p) for f in files)
+
+
+def _draft_write_hit(cmd, files, cwd):
+    """The draft file a shell command writes, as the gate reads it (see above), or None."""
+    for seg in (s.strip() for s in _segments(cmd)):
+        if not seg or not any(_names_draft(t, files, cwd) or _is_draft_dir(t, files, cwd)
+                              for t in PATHLIKE.findall(seg)):
+            continue
+        words = _words(seg)
+        if not words:
+            return seg[:80]  # names the draft and cannot be read as words: not waved through
+        for t in _redirect_targets(words):
+            if _names_draft(t, files, cwd):
+                return t
+        i = 0
+        while i < len(words) and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[i]) or _command_name(words[i]) in PREFIX_COMMANDS):
+            i += 1
+        if i >= len(words):
+            continue
+        name, args, skip = _command_name(words[i]), [], False
+        for w in words[i + 1:]:
+            if skip:
+                skip = False
+            elif set(w) <= OPERATOR and set(w) & set("<>"):
+                skip = True  # a redirection and its target, judged above
+            else:
+                args.append(_unquote(w))
+        paths = [a for a in args if not a.startswith("-")]
+        named = [a for a in paths if _names_draft(a, files, cwd)]
+        if name in DEST_WRITERS and paths:
+            dest = paths[-1]
+            if _names_draft(dest, files, cwd):
+                return dest
+            d = os.path.expanduser(dest)
+            d = d if os.path.isabs(d) else os.path.join(cwd or "", d)
+            into = [f for f in files if os.path.isdir(d) and _real(os.path.dirname(f)) == _real(d)]
+            if any(os.path.basename(_unquote(a).rstrip("/")) == os.path.basename(f) for a in paths[:-1] for f in into):
+                return dest  # a file copied into the draft's directory under a draft file's name
+        elif name in ANY_ARG_WRITERS and named:
+            return named[0]
+        elif name in IN_PLACE and named and any(
+                a == "--in-place" or a.startswith("--in-place=") or (a.startswith("-") and not a.startswith("--") and "i" in a)
+                for a in args):
+            return named[0]
+        elif name == "dd":
+            hit = next((a[3:] for a in args if a.startswith("of=") and _names_draft(a[3:], files, cwd)), None)
+            if hit:
+                return hit
+        elif name == "git" and named:
+            sub = next((a for k, a in enumerate(args) if not a.startswith("-") and not (k and args[k - 1] in ("-C", "-c"))),
+                       None)
+            if sub in GIT_TREE_WRITES:
+                return named[0]
+    return None
 
 
 def whole_paper_pre(payload, regs, now):

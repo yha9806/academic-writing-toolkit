@@ -1355,6 +1355,14 @@ MUTATIONS = [
      '        r = mod.check(props[-1], text, experiments, bib, questions, head, None)', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
     ("wholepaper", 'hooks/loop_hook.py', '        also = [a for a in (g.get("also") or [] if isinstance(g, dict) else []) if isinstance(a, str)]',
      '        also = []', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
+    # 门只认明确写进草稿的命令（11-14 线上误拦「拷到 scratchpad 试排」）：拿掉判断、或换回守卫的宽规则，对应测试必须变红。
+    ("wholepaper", 'hooks/loop_hook.py', '    hit = _draft_write_hit(cmd, files, cwd)',
+     '    hit = next((h for f in files for h in [_shell_write_hit(cmd, f, cwd)] if h), None)', 'test_hooks.WholePaperGateTest.test_a_command_that_only_reads_the_draft_passes_and_one_that_writes_it_does_not'),
+    ("wholepaper", 'hooks/loop_hook.py', '            if _names_draft(dest, files, cwd):\n                return dest',
+     '            if False:\n                return dest', 'test_hooks.WholePaperGateTest.test_a_command_that_only_reads_the_draft_passes_and_one_that_writes_it_does_not'),
+    ("wholepaper", 'hooks/loop_hook.py', '        elif name in ANY_ARG_WRITERS and named:', '        elif False:', 'test_hooks.WholePaperGateTest.test_a_command_that_only_reads_the_draft_passes_and_one_that_writes_it_does_not'),
+    ("wholepaper", 'hooks/loop_hook.py', '        elif name in IN_PLACE and named and any(', '        elif False and any(', 'test_hooks.WholePaperGateTest.test_a_command_that_only_reads_the_draft_passes_and_one_that_writes_it_does_not'),
+    ("wholepaper", 'hooks/loop_hook.py', '            if sub in GIT_TREE_WRITES:', '            if False:', 'test_hooks.WholePaperGateTest.test_a_command_that_only_reads_the_draft_passes_and_one_that_writes_it_does_not'),
     # 只开门模式（CVPR27 打开门，2026-11-14）：只开门的工作区不记录、不提醒、不更新；拿掉判断，对应测试必须变红。
     ("wholepaper", 'hooks/loop_hook.py', '    if ws is not None and gate_only(cfg):\n        return None  # registered',
      '    if False:\n        return None  # registered', 'test_hooks.GateOnlyTest.test_the_gate_holds_and_nothing_else_of_the_loop_runs'),
