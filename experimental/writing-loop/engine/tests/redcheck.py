@@ -1351,6 +1351,12 @@ MUTATIONS = [
      'test_hooks.WholePaperGateTest.test_a_proposal_read_against_an_older_version_is_read_again'),
     ("wholepaper", 'skill:audit/scripts/audit-whole-paper.py', '    for q in uncovered(questions or [], asked):', '    for q in []:',
      'test_hooks.WholePaperGateTest.test_a_place_or_a_research_question_left_out_is_refused'),
+    ("wholepaper", 'hooks/loop_hook.py', '        r = mod.check(props[-1], text, experiments, bib, questions, head, top)',
+     '        r = mod.check(props[-1], text, experiments, bib, questions, head, None)', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
+    ("wholepaper", 'hooks/loop_hook.py', '        also = [a for a in (g.get("also") or [] if isinstance(g, dict) else []) if isinstance(a, str)]',
+     '        also = []', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
+    ("wholepaper", 'skill:audit/scripts/audit-whole-paper.py', '            if missing_path(tok, root):\n                add("data-not-found"',
+     '            if False:\n                add("data-not-found"', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
 ]
 
 

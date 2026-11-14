@@ -7842,7 +7842,8 @@ test_T276() {
     # sentence check; no round asked what the paper was now positioned as. audit-whole-paper.py checks that each
     # proposal carries its 全文一致性 · Whole-paper consistency section, filled in and quoting the manuscript as it
     # stands. A complete proposal passes; each planted gap is reported as its own finding and nothing else; Chinese
-    # labels and a Chinese manuscript read the same; every research question listed needs its own row; a proposal read
+    # labels and a Chinese manuscript read the same; every research question listed needs its own row; the supplement,
+    # each result's file and the data read are named and found; a proposal read
     # at another commit is read again; and nothing to examine exits 2.
     python3 - ".claude/skills/audit/scripts/audit-whole-paper.py" <<'PYEOF'
 import json, pathlib, subprocess, sys, tempfile, shutil
@@ -7865,6 +7866,10 @@ Shallow wells failed on 12\% of nights. Deep wells failed on 2\% of nights.
 Depth predicts failure in this county. We did not test other counties.
 """)
 (d / "refs.bib").write_text("@article{smith2020,\n title={Wells},\n}\n")
+(d / "results").mkdir()
+(d / "data").mkdir()
+for f in ("results/shallow.json", "results/deep.json", "data/wells.csv"):
+    (d / f).write_text("x\n")
 (d / "card.md").write_text("""# Intent card
 ## 实验角色 · Experiment roles
 | # | Experiment or section | Role | Serves | Where it goes | 现状 |
@@ -7879,21 +7884,23 @@ good = r"""# Proposal
 读的版本 · Read at: main.tex at commit abc1234
 改动位置 · Changes at: abstract (claim sentence)
 定位改动 · Positioning change: 是 / yes
+读过的数据 · Data read: data/wells.csv, results/shallow.json
 
 ### 对过的地方 · Checked against
 
-| 位置 · Place | 现在的原文 · Current text | 这处改动后 · After this change |
-|---|---|---|
+| 位置 · Place | 现在的原文 · Current text | 这处改动后 · After this change | 出处 · Source |
+|---|---|---|---|
 | title | "Wells That Run Dry: A County Survey" | consistent |
 | abstract | "shallow wells failed on 12\% of nights" | consistent |
 | intro-first | "Farmers in the county rely on shallow wells" | consistent |
 | related-work | "Earlier surveys counted wells but did not record which nights" | consistent |
 | method-question | "We ask whether well depth predicts failure." | consistent |
 | method-design | "We logged every pump nightly for two seasons." | consistent |
-| result:Shallow wells | "Shallow wells failed on 12% of nights." | consistent |
-| result:Deep wells | "Deep wells failed on 2\% of nights." | must-change |
+| result:Shallow wells | "Shallow wells failed on 12% of nights." | consistent | results/shallow.json |
+| result:Deep wells | "Deep wells failed on 2\% of nights." | must-change | results/deep.json#rate |
 | conclusion-first | "Depth predicts failure in this county." | author-decides |
 | conclusion-last | "We did not test other counties." | consistent |
+| supplement | absent: the survey has no supplement | consistent |
 
 ### 对全文定位的影响 · Effect on positioning
 
@@ -7908,14 +7915,15 @@ Before: a survey of failure counts. After: a claim that depth predicts failure, 
 先例 · Precedent: \cite{smith2020}
 差别 · Difference: they counted wells; we record which nights each failed.
 """
-deep_row = '| result:Deep wells | "Deep wells failed on 2\\% of nights." | must-change |\n'
+deep_row = '| result:Deep wells | "Deep wells failed on 2\\% of nights." | must-change | results/deep.json#rate |\n'
 follow = "- result:Deep wells: report it beside the shallow rate in the abstract."
 assert deep_row in good and follow in good
 
 def run(text, *extra, full=True):
     f = d / "p.md"
     f.write_text(text)
-    args = ["--manuscript", str(d / "ms"), "--intent-card", str(d / "card.md"), "--bib", str(d / "refs.bib")] if full else []
+    args = ["--manuscript", str(d / "ms"), "--intent-card", str(d / "card.md"), "--bib", str(d / "refs.bib"),
+            "--root", str(d)] if full else []
     r = subprocess.run([sys.executable, S, "--proposal", str(f), "--json", *args, *extra], capture_output=True, text=True)
     kinds = [x["kind"] for x in json.loads(r.stdout)["proposals"][0]["findings"]] if r.stdout else None
     return r.returncode, kinds, r
@@ -7940,11 +7948,20 @@ plants = {
     "difference-missing": good.replace("差别 · Difference: they counted wells; we record which nights each failed.",
                                        "差别 · Difference:"),
     "changes-at-missing": good.replace("Changes at: abstract (claim sentence)", "Changes at: <places>"),
+    # the whole paper is its supplement, its results and its data too
+    "result-source-missing": good.replace(" | results/shallow.json |", " |  |"),
+    "result-source-not-found": good.replace("results/deep.json#rate", "results/none.json#rate"),
+    "data-read-missing": good.replace("读过的数据 · Data read: data/wells.csv, results/shallow.json\n", ""),
+    "data-not-found": good.replace("Data read: data/wells.csv", "Data read: data/none.csv"),
     }
 for want, text in plants.items():
     assert text != good, want
     code, kinds, r = run(text)
     assert code == 1 and kinds == [want], (want, code, kinds, r.stderr)
+code, kinds, _ = run(good.replace("| supplement | absent: the survey has no supplement | consistent |\n", ""))
+assert code == 1 and kinds == ["location-missing"], kinds
+code, kinds, _ = run(good.replace("Data read: data/wells.csv, results/shallow.json", "Data read: 无：a survey with no data"))
+assert (code, kinds) == (0, []), kinds
 # one listed result does not cover another: "result" alone names no row
 code, kinds, _ = run(good.replace('12% of nights." | consistent |', '12% of nights." | must-change |'))
 assert code == 1 and kinds == ["follow-up-unlisted"], kinds
@@ -7952,7 +7969,7 @@ assert code == 1 and kinds == ["follow-up-unlisted"], kinds
 code, kinds, r = run(good, full=False)
 assert code == 0, (code, kinds)
 nc = json.loads(r.stdout)["not_checked"]
-assert len(nc) == 5 and any("manuscript" in x for x in nc) and any("research questions" in x for x in nc), nc
+assert len(nc) == 6 and any("manuscript" in x for x in nc) and any("research questions" in x for x in nc), nc
 
 # research questions and the version read: three questions listed, the proposal answers to two of them (the
 # manuscript this comes from lost its third question over a few one-sentence rounds); one row "RQ" cannot stand for
@@ -7986,18 +8003,20 @@ zh = """## 全文一致性
 读的版本：main.tex，2026-11-14
 改动位置：第三节第二段
 定位改动：否
+读过的数据：无：本例只有正文
 ### 对过的地方
-| 位置 | 现在的原文 | 这处改动后 |
-|---|---|---|
+| 位置 | 现在的原文 | 这处改动后 | 出处 |
+|---|---|---|---|
 | 题目 | 「干井调查」 | 一致 |
 | 摘要 | 「发现浅井在百分之十二的夜里失灵」 | 一致 |
 | 引言第一段 | 「县里的农户靠浅井灌溉，一夜干井就误一季收成」 | 一致 |
 | 相关工作 | 无此节：短文没有单列相关工作 | 一致 |
 | 研究问题 | 无此节：问题写在引言里 | 一致 |
 | 研究设计 | 无此节：本例略 | 一致 |
-| 实验：浅井 | 「浅井在百分之十二的夜里失灵」 | 跟着改 |
+| 实验：浅井 | 「浅井在百分之十二的夜里失灵」 | 跟着改 | results/zh.json |
 | 结论第一句 | 「井深能预测失灵。」 | 待作者定 |
 | 结论最后一句 | 「我们没有测别的县。」 | 一致 |
+| 补充材料 | 无此节：短文没有补充材料 | 一致 |
 ### 对全文定位的影响
 不变：改的是第三节的一句说明，题目、摘要和结论说的仍是同一件事。
 ### 要跟着改的

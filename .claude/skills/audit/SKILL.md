@@ -251,13 +251,15 @@ writes nothing. Nothing to examine exits 2.
 
    **W. The whole paper before any one passage (every proposal, before G2)**
 
-   Every change is judged against the whole manuscript and all of its
-   experiments, never against the passage it changes. Before proposing a
+   Every change is judged against the whole manuscript (text, supplement,
+   experiments and their results, data), never against the passage it
+   changes. Before proposing a
    rewrite, a correction, an integration or a change in answer to a review
    comment, read the title, the abstract, the first paragraph of the
    introduction, the related work, the research question and the design in
-   the method, the result of every experiment, and the first and last
-   sentences of the conclusion, in the current version. The proposal carries
+   the method, the result of every experiment with the file it comes from,
+   the first and last sentences of the conclusion and the supplement, in
+   the current version, and reopen the data the change touches. The proposal carries
    a section headed 全文一致性 · Whole-paper consistency: what was read, where
    the change edits, one row per place quoting its current text and saying
    what this change does to it, the effect on what the paper is positioned
@@ -267,12 +269,12 @@ writes nothing. Nothing to examine exits 2.
    reasons: `references/whole-paper-section.md`.
 
    ```
-   python3 .claude/skills/audit/scripts/audit-whole-paper.py --proposal <proposal.md> --manuscript <manuscript> --intent-card <intent-card.md> --bib <refs.bib>
+   python3 .claude/skills/audit/scripts/audit-whole-paper.py --proposal <proposal.md> --manuscript <manuscript> --root <repository> --intent-card <intent-card.md> --bib <refs.bib> --current <commit>
    ```
 
    Exit 1 lists what the section lacks: a missing place, an experiment of the
    intent card with no row, a quotation that is not in the manuscript as it
-   stands, a must-change place not carried into the proposal, a positioning
+   stands, a result with no source file or a data file that is not there, a must-change place not carried into the proposal, a positioning
    change with no precedent. Fix the proposal, not the section: a place that
    turns out to need changing is part of this proposal, not a later round.
    Exit 2 means nothing was examined. Without `--manuscript`,

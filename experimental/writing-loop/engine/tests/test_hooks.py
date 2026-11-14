@@ -699,13 +699,15 @@ class RewriteGateTest(unittest.TestCase):
 
 WP_ROWS = [("title", '"A title"'), ("abstract", '"One sentence. Two sentence."'), ("intro-first", '"Intro one. Intro two."')] + \
     [(k, "absent: the fixture has none") for k in
-     ("related-work", "method-question", "method-design", "result:none", "conclusion-first", "conclusion-last")]
+     ("related-work", "method-question", "method-design", "result:none", "conclusion-first", "conclusion-last",
+      "supplement")]
 
 
-def wp_text(read_at, rows=None):
-    table = "\n".join(f"| {k} | {q} | consistent |" for k, q in (WP_ROWS if rows is None else rows))
+def wp_text(read_at, rows=None, data="无：the fixture has no data"):
+    table = "\n".join(f"| {r[0]} | {r[1]} | consistent | {r[2] if len(r) > 2 else ''} |" for r in (WP_ROWS if rows is None else rows))
     return ("# Proposal\n\n## 全文一致性 · Whole-paper consistency\n\n"
-            f"读的版本 · Read at: {read_at}\n改动位置 · Changes at: section 2\n定位改动 · Positioning change: 否 / no\n\n"
+            f"读的版本 · Read at: {read_at}\n改动位置 · Changes at: section 2\n定位改动 · Positioning change: 否 / no\n"
+            f"读过的数据 · Data read: {data}\n\n"
             "### 对过的地方 · Checked against\n\n| 位置 | 现在的原文 | 这处改动后 |\n|---|---|---|\n" + table + "\n\n"
             "### 对全文定位的影响 · Effect on positioning\n\nUnchanged: the edit clarifies one sentence of section two.\n\n"
             "### 要跟着改的 · Must change with it\n\n- 无 · none\n")
@@ -791,6 +793,31 @@ class WholePaperGateTest(unittest.TestCase):
             reason = denied(LH.handle(edit(repo), regs))
             self.assertIn("[question-missing]", reason or "")
             self.assertIn("RQ3", reason)
+
+    def test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            (Path(repo) / "supp.md").write_text("# Supplement\n\nThe pumps were logged every night of both seasons.\n",
+                                                encoding="utf-8")
+            git(repo, "add", "supp.md")
+            git(repo, "commit", "-q", "-m", "supplement")
+            head = git(repo, "rev-parse", "HEAD")
+            rows = [r for r in WP_ROWS if r[0] not in ("result:none", "supplement")] + [
+                ("result:pumps", '"One sentence. Two sentence."', "ev/claims.json#rows"),
+                ("supplement", '"The pumps were logged every night"')]
+            propose(ws, wp_text(f"commit {head[:7]}", rows, data="ev/check.py"))
+            self.assertIn("[fragment-not-in-manuscript] supplement", denied(LH.handle(edit(repo), regs)) or "",
+                          "the supplement is not part of the draft until the gate is told so")
+            cfg = C.load(ws)
+            cfg["gates"] = {"whole_paper": {"also": ["supp.md"]}}
+            C.save(ws, cfg)
+            regs, _bad = LH.registry(str(Path(root) / "registry"))
+            self.assertIsNone(LH.handle(edit(repo), regs))
+            gone = [r if r[0] != "result:pumps" else (r[0], r[1], "ev/gone.json") for r in rows]
+            propose(ws, wp_text(f"commit {head[:7]}", gone, data="ev/none.csv"))
+            reason = denied(LH.handle(edit(repo), regs)) or ""
+            self.assertIn("[result-source-not-found]", reason)
+            self.assertIn("[data-not-found]", reason)
 
     def test_shell_writes_and_commits_that_change_the_draft_wait_too(self):
         with TempDir() as root:

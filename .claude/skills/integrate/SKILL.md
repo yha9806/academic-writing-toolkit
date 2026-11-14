@@ -35,8 +35,8 @@ This skill activates on: `integrate`, `weave in`, `add to thesis`, `/integrate`.
 
    Below the table, the plan carries the 全文一致性 · Whole-paper consistency
    section of `references/whole-paper-section.md`: an insertion is judged
-   against the whole manuscript and all its experiments, not against the
-   paragraph it lands in. Run `/audit` W on the plan
+   against the whole manuscript (text, supplement, experiments, results and
+   data), not against the paragraph it lands in. Run `/audit` W on the plan
    (`audit-whole-paper.py --proposal <plan.md> --manuscript chapters`) and
    show the plan only when it exits 0, or with each finding it still reports
    and why.

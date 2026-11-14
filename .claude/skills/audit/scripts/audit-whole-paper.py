@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Check that a change proposal was judged against the whole paper, not only the passage it changes.
 
-    python3 audit-whole-paper.py --proposal <proposal.md or dir> [--manuscript <file or dir>]
-                                 [--intent-card <card.md> | --experiments <list.txt>] [--bib <refs.bib>] [--json]
+    python3 audit-whole-paper.py --proposal <proposal.md or dir> [--manuscript <file or dir> ...] [--root <dir>]
+                                 [--intent-card <card.md> | --experiments <list.txt>] [--questions <list.txt>]
+                                 [--current <commit>] [--bib <refs.bib>] [--json]
 
 Why this exists. On one manuscript the abstract's opening and the introduction's first paragraph were revised over
 several rounds, a word or a clause at a time, each round answering one reader's comment. Every round passed every
@@ -37,7 +38,13 @@ questions the paper asks: each needs its own question:<name> row quoting where t
 written `absent:` is a finding, not a declared gap. On the manuscript this was written for, a few rounds of
 one-sentence edits to the abstract and the introduction's opening dropped the third of three research questions, and
 every round passed every check. With --current (a commit) the Read at line must name that commit: a proposal read
-against an earlier version is read again. With --bib the precedent must be cited by a key the bibliography holds.
+against an earlier version is read again.
+
+The whole paper is more than its prose (the author, the same day: not only the text, the experiments and the data
+too). The table has a row for the supplement; each result row names, in a fourth column, the result file its reading
+comes from; and a line 读过的数据 · Data read names the data and result files read for this change, or says
+无：<why there are none>. With --root those files must exist (relative to it, or absolute). That a file is named and
+exists says it was found, not that it was read. With --bib the precedent must be cited by a key the bibliography holds.
 
 The writing loop's hook applies this as a gate (gates.whole_paper in a workspace's config.json): in a registered
 session an edit to the draft, and a commit that changes it, are refused until the newest proposal in the workspace's
@@ -53,6 +60,7 @@ it does not recognise.
 """
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -71,6 +79,7 @@ FIELDS = {
     "why_not": ("为什么不算定位", "why not positioning"),
     "precedent": ("先例", "precedent"),
     "difference": ("差别", "差在哪里", "difference"),
+    "data_read": ("读过的数据", "data read"),
 }
 LOCATIONS = {
     "title": ("title", "题目", "标题"),
@@ -81,6 +90,7 @@ LOCATIONS = {
     "method-design": ("method-design", "design", "研究设计", "方法里的设计", "设计"),
     "conclusion-first": ("conclusion-first", "结论第一句"),
     "conclusion-last": ("conclusion-last", "结论最后一句"),
+    "supplement": ("supplement", "supplementary", "supplementary material", "补充材料", "附录"),
 }
 REQUIRED = list(LOCATIONS)
 POSITIONING_PLACES = {"title", "abstract", "intro-first", "method-question", "conclusion-first", "conclusion-last"}
@@ -92,6 +102,7 @@ VERDICTS = (  # checked in this order: 不用改 must not read as 跟着改
     ("consistent", ("consistent", "一致", "不用改")),
 )
 ABSENT = re.compile(r"^\s*(?:absent|无此节)\s*[:：]?\s*(.*)$", re.I)
+NO_DATA = re.compile(r"^\s*(?:无|none)\s*[:：]\s*(.+)$", re.I)
 NONE_WORDS = {"无", "none", "没有", "无。", "none."}
 PLACEHOLDERS = {"", "-", "—", "…", "...", "无", "none", "n/a", "na", "tbd", "todo", "待补", "待填", "略"}
 QUOTED = re.compile(r"“([^”]+)”|\"([^\"]+)\"|「([^」]+)」|『([^』]+)』")
@@ -322,7 +333,20 @@ def uncovered(listed, named):
     return [x for x in listed if not any(names(norm(x), norm(n)) for n in named)]
 
 
-def check(path, manuscript_text, experiments, bib, questions=None, current=None):
+def paths_in(value):
+    return [re.sub(r"[`*]", "", t).strip() for t in re.split(r"[,，、;；]", value) if re.sub(r"[`*]", "", t).strip()]
+
+
+def missing_path(tok, root):
+    """A named file that is not there: relative to root, or absolute; #key, @"fragment" and :lines are pointers into it."""
+    p = re.sub(r":\d+(?:-\d+)?$", "", re.split(r"[#@]", tok, maxsplit=1)[0]).strip()
+    if not p:
+        return True
+    q = Path(os.path.expanduser(p))
+    return not (q if q.is_absolute() else Path(root) / q).exists()
+
+
+def check(path, manuscript_text, experiments, bib, questions=None, current=None, root=None):
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     report = {"file": str(path), "findings": [], "rows": [], "author_decides": [], "absent": []}
     add = lambda kind, detail: report["findings"].append({"kind": kind, "detail": detail})
@@ -339,6 +363,15 @@ def check(path, manuscript_text, experiments, bib, questions=None, current=None)
     elif current and current[:7].casefold() not in fields["read_at"].casefold():
         add("read-at-stale", "the proposal read %r, not the current version %s: a later edit needs the whole paper "
                              "read again" % (fields["read_at"][:60], current[:7]))
+    data = fields.get("data_read", "")
+    nodata = NO_DATA.match(data)
+    if (nodata and placeholder(nodata.group(1))) or (not nodata and placeholder(data)):
+        add("data-read-missing", "读过的数据 · Data read: name the data and result files read for this change, or say "
+                                 "无：<why there are none>; the whole paper includes its experiments and data")
+    elif not nodata and root:
+        for tok in paths_in(data):
+            if missing_path(tok, root):
+                add("data-not-found", "读过的数据 · Data read names %r, which is not at %s" % (tok, root))
     changes = [c.strip() for c in re.split(r"[,，、;；]", fields.get("changes_at", "")) if c.strip()]
     if not changes or placeholder(fields.get("changes_at", "")):
         add("changes-at-missing", "say where this change edits the manuscript (改动位置 · Changes at)")
@@ -387,6 +420,15 @@ def check(path, manuscript_text, experiments, bib, questions=None, current=None)
             add("verdict-missing", "%s: say consistent, must-change or author-decides" % cells[0])
         elif row["verdict"] == "author-decides":
             report["author_decides"].append(cells[0])
+        if key == "result":  # a reading in the prose is checked against the file it came from, not against memory
+            src = cells[3] if len(cells) > 3 else ""
+            if placeholder(src):
+                add("result-source-missing", "%s: name the result file this reading comes from (fourth column, "
+                                             "出处 · Source)" % cells[0])
+            elif root:
+                for tok in paths_in(src):
+                    if missing_path(tok, root):
+                        add("result-source-not-found", "%s: %r is not at %s" % (cells[0], tok, root))
         frags = fragments(cells[1])
         floor = 1 if key == "title" else 4
         if sum(size(f) for f in frags) < floor:
@@ -463,7 +505,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--proposal", action="append", required=True,
                     help="a proposal file, or a directory whose .md files are proposals (repeatable)")
-    ap.add_argument("--manuscript", help="the manuscript as it stands: a file, or a directory of .tex/.md/.txt")
+    ap.add_argument("--manuscript", action="append",
+                    help="the manuscript as it stands: a file, or a directory of .tex/.md/.txt (repeat it for a "
+                         "supplement kept elsewhere)")
+    ap.add_argument("--root", help="where the result files and data the proposal names are looked up (relative paths)")
     ap.add_argument("--intent-card", help="the intent card whose 实验角色 · Experiment roles table lists the experiments")
     ap.add_argument("--experiments", help="a file naming the experiments, one per line")
     ap.add_argument("--questions", help="a file naming the research questions, one per line (the intent card's "
@@ -489,12 +534,17 @@ def main():
 
     manuscript_text, manuscript_files = None, []
     if args.manuscript:
-        mpath = Path(args.manuscript)
-        if not mpath.exists():
-            stop("nothing to look quotations up in: %s does not exist" % mpath)
-        manuscript_files, manuscript_text = read_manuscript(mpath)
-        if not manuscript_text:
-            stop("nothing to look quotations up in: no text in %s" % mpath)
+        manuscript_text = ""
+        for mpath in map(Path, args.manuscript):
+            if not mpath.exists():
+                stop("nothing to look quotations up in: %s does not exist" % mpath)
+            files, text = read_manuscript(mpath)
+            if not text:
+                stop("nothing to look quotations up in: no text in %s" % mpath)
+            manuscript_files += files
+            manuscript_text += text
+    if args.root and not Path(args.root).is_dir():
+        stop("no directory at --root %s" % args.root)
 
     def names_in(path, what):
         lst = Path(path)
@@ -528,7 +578,7 @@ def main():
         if not bib:
             stop("the bibliography %s holds no entry" % args.bib)
 
-    reports = [check(p, manuscript_text, experiments, bib, questions, args.current) for p in proposals]
+    reports = [check(p, manuscript_text, experiments, bib, questions, args.current, args.root) for p in proposals]
     not_checked = []
     if manuscript_text is None:
         not_checked.append("quotations were not looked up in the manuscript (no --manuscript)")
@@ -540,6 +590,8 @@ def main():
                            "questions in the card, no --questions): one dropped question would not be seen")
     if not args.current:
         not_checked.append("whether Read at is the current version (no --current)")
+    if not args.root:
+        not_checked.append("the result files and data the proposal names were not looked up (no --root)")
     if bib is None:
         not_checked.append("the precedent was not checked against a bibliography (no --bib)")
     flagged = sum(1 for r in reports if r["findings"])

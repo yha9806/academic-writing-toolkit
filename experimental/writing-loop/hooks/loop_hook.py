@@ -619,19 +619,21 @@ def whole_paper_verdict(ws, cfg, top):
         rels = draft_at(top, cfg)
         if not rels:
             return f"全文一致性门：HEAD {head[:7]} 里没有草稿文件（{cfg['draft']['glob']}），没法对着全文核。"
-        text = "".join(mod.flatten(_git_out(top, "show", f"{head}:{r}") or "", r.endswith(".tex")) for r in rels)
+        g = (cfg.get("gates") or {}).get("whole_paper")
+        # the supplement and other files the paper is made of besides the draft, read at HEAD like the draft
+        also = [a for a in (g.get("also") or [] if isinstance(g, dict) else []) if isinstance(a, str)]
+        text = "".join(mod.flatten(_git_out(top, "show", f"{head}:{r}") or "", r.endswith(".tex")) for r in rels + also)
         card = (cfg.get("target") or {}).get("intent_card")
         card = Path(os.path.expanduser(card)) if card else None
         experiments = questions = None
         if card and card.is_file():
             experiments, questions = mod.experiments_from_card(card) or None, mod.questions_from_card(card)
-        g = (cfg.get("gates") or {}).get("whole_paper")
         bib = None
         if isinstance(g, dict) and g.get("bib"):
             bp = Path(os.path.expanduser(g["bib"]))
             bp = bp if bp.is_absolute() else Path(top) / bp
             bib = mod.bib_keys(bp) if bp.is_file() else set()
-        r = mod.check(props[-1], text, experiments, bib, questions, head)
+        r = mod.check(props[-1], text, experiments, bib, questions, head, top)
     except Exception as e:  # noqa: BLE001 -- an audit that did not run is not a pass
         HL.record_event(ws, "hook_error", f"全文一致性门：{type(e).__name__}：{e}")
         return f"全文一致性门自己坏了（{type(e).__name__}：{e}），这次改动没有核；修好它再改稿。"
