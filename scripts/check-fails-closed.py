@@ -89,6 +89,9 @@ CHECKS = {
     "review/audit-review-findings.py":
         lambda s, empty: ["python3", str(s), "--base-dir", str(empty),
                           "--findings", str(empty / "findings.tsv")],
+    # No ledger file, and an empty directory that is no git checkout: nothing closed is not a pass.
+    "review/audit-finding-ledger.py":
+        lambda s, empty: ["python3", str(s), "--ledger", str(empty / "ledger.tsv"), "--repo", str(empty)],
     "map/count-words.mjs":
         lambda s, empty: ["node", str(s), "--base-dir", str(empty)],
     "verify-refs/verify-refs.py":

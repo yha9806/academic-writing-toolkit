@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Close every review finding before submission: one row per finding, from the
+reviewer who raised it to the commit that fixed it and a different reviewer who
+read the fixed version.
+
+    python3 audit-finding-ledger.py --ledger <ledger.tsv> --repo <git checkout> [--json] [--allow-empty]
+
+What this replaces. Simulated reviews found real problems, the author agreed
+with them, and they were still in the manuscript at submission: the finding sat
+in a round's report and nothing listed it as open. Asked after one such round,
+the author put it as "the review finds it, the fix never lands". A finding is
+closed here only when the ledger can show the whole path, not when someone
+remembers fixing it.
+
+Format. A TSV with this header, one row per finding:
+
+    id  mode  raised_by  location  finding  checked  fix  recheck_by  recheck_at  recheck_result  note
+
+  id              unique within the ledger
+  mode            cleanroom (the reviewer had the review packet only) or cross
+                  (the reviewer read the other side's session or the whole
+                  repository). The two carry different weight and are counted
+                  apart.
+  raised_by       the reviewer, as round/id (e.g. r3/R2), or the cross-reviewer's name
+  location        file:line in the version reviewed (not resolved here: lines
+                  move once the fix lands)
+  finding         one sentence
+  checked         unchecked | true | false: the finding against the original
+                  text or code, by the author or the agent, not by the reviewer
+  fix             the commit that fixes it, or - when checked is false
+  recheck_by      a reviewer other than raised_by who read the fixed version
+  recheck_at      the commit the recheck's packet was built from
+  recheck_result  fixed | not-fixed
+  note            required when checked is false: why the finding does not hold
+
+States. A row is closed when checked is false and the note says why
+(closed-rejected), or when checked is true, the fix commit is in the
+repository, a different reviewer rechecked a version that contains the fix, and
+found it fixed (closed). Every other state is open, and is named:
+
+  open-unchecked            nobody has checked it against the original
+  open-no-fix               agreed with, no fix commit
+  open-no-recheck           fixed, no other reviewer has read the fix
+  open-recheck-failed       a recheck found it not fixed
+  rejected-without-reason   checked false with no note
+  fix-commit-missing        the fix is not a commit in --repo
+  recheck-commit-missing    recheck_at is not a commit in --repo
+  recheck-before-fix        the recheck read a version without the fix
+  recheck-by-same-reviewer  the reviewer who raised it rechecked it
+  mode-unknown | checked-unknown | result-unknown | duplicate-id | field-empty
+
+What this does NOT do: judge whether a finding is right, whether the fix fixes
+it, or whether the recheck read the right lines. It checks that the path from
+finding to recheck is recorded and that the commits it names exist and come in
+order. A recheck that only read the change list still passes here, and is not
+a recheck (SKILL.md).
+
+Exit: 1 when any row is open, 2 when the ledger has no rows (unless
+--allow-empty), 0 when every row is closed.
+"""
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+COLUMNS = ["id", "mode", "raised_by", "location", "finding", "checked", "fix",
+           "recheck_by", "recheck_at", "recheck_result", "note"]
+MODES = ("cleanroom", "cross")
+CLOSED = ("closed", "closed-rejected")
+
+
+def read_ledger(path):
+    rows, header_seen = [], False
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        parts = raw.split("\t")
+        if not header_seen:
+            if parts[:len(COLUMNS)] != COLUMNS:
+                sys.exit(f"LEDGER_COLUMNS: expected {COLUMNS}, found {parts}")
+            header_seen = True
+            continue
+        if len(parts) < len(COLUMNS):
+            sys.exit(f"LEDGER_COLUMNS: line {n} has {len(parts)} columns, expected {len(COLUMNS)}")
+        row = {k: v.strip() for k, v in zip(COLUMNS, parts)}
+        row["line"] = n
+        rows.append(row)
+    if not header_seen:
+        sys.exit(f"LEDGER_COLUMNS: no header row; expected {COLUMNS}")
+    return rows
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+
+
+def is_commit(repo, sha):
+    return sha not in ("", "-") and git(repo, "cat-file", "-e", f"{sha}^{{commit}}").returncode == 0
+
+
+def contains(repo, fix, at):
+    """True when the version at `at` contains the commit `fix`."""
+    return git(repo, "merge-base", "--is-ancestor", fix, at).returncode == 0
+
+
+def state_of(row, repo, seen):
+    if row["id"] in seen:
+        return "duplicate-id"
+    for key in ("id", "raised_by", "finding"):
+        if row[key] in ("", "-"):
+            return "field-empty"
+    if row["mode"] not in MODES:
+        return "mode-unknown"
+    checked = row["checked"]
+    if checked == "unchecked":
+        return "open-unchecked"
+    if checked == "false":
+        return "closed-rejected" if row["note"] not in ("", "-") else "rejected-without-reason"
+    if checked != "true":
+        return "checked-unknown"
+    if row["fix"] in ("", "-"):
+        return "open-no-fix"
+    if not is_commit(repo, row["fix"]):
+        return "fix-commit-missing"
+    if row["recheck_by"] in ("", "-"):
+        return "open-no-recheck"
+    if row["recheck_by"] == row["raised_by"]:
+        return "recheck-by-same-reviewer"
+    if not is_commit(repo, row["recheck_at"]):
+        return "recheck-commit-missing"
+    if not contains(repo, row["fix"], row["recheck_at"]):
+        return "recheck-before-fix"
+    result = row["recheck_result"]
+    if result == "fixed":
+        return "closed"
+    if result == "not-fixed":
+        return "open-recheck-failed"
+    return "result-unknown"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--ledger", required=True)
+    ap.add_argument("--repo", default=".")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--allow-empty", action="store_true")
+    a = ap.parse_args(argv)
+    ledger = Path(a.ledger).expanduser().resolve()
+    repo = Path(a.repo).expanduser().resolve()
+    if not ledger.is_file():
+        sys.exit(f"LEDGER_MISSING: {ledger}")
+    if git(repo, "rev-parse", "--git-dir").returncode != 0:
+        sys.exit(f"REPO_NOT_GIT: {repo} is not a git checkout, so no fix commit can be found")
+
+    rows, seen = read_ledger(ledger), set()
+    out = []
+    for row in rows:
+        st = state_of(row, repo, seen)
+        seen.add(row["id"])
+        out.append({"id": row["id"], "line": row["line"], "mode": row["mode"], "state": st,
+                    "finding": row["finding"]})
+    open_ids = [r["id"] for r in out if r["state"] not in CLOSED]
+    by_mode = {m: {"rows": sum(r["mode"] == m for r in out),
+                   "open": sum(r["mode"] == m and r["state"] not in CLOSED for r in out)} for m in MODES}
+    nothing = not rows
+    payload = {
+        "schema_version": 1,
+        "ledger": str(ledger),
+        "repo": str(repo),
+        "rows": out,
+        "open": open_ids,
+        "by_mode": by_mode,
+        "nothing_checked": nothing,
+        "limits": {
+            "correctness": "a closed row says the path from finding to recheck is recorded and its commits exist in order; "
+                           "it does not say the fix is right or that the recheck read the fixed lines.",
+        },
+    }
+    if a.json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        print(f"finding ledger: {len(rows)} row(s), {len(open_ids)} open; "
+              + "; ".join(f"{m}: {v['rows']} row(s), {v['open']} open" for m, v in by_mode.items()))
+        for r in out:
+            if r["state"] not in CLOSED:
+                print(f"  {r['id']} ({ledger.name}:{r['line']}, {r['mode']}): {r['state']}\n    {r['finding'][:100]}")
+        if nothing:
+            print("\nNOTHING CHECKED: the ledger has no rows. A review round with no logged finding is not a closed one.")
+        print(f"\nNot decided here: {payload['limits']['correctness']}")
+    if open_ids:
+        return 1
+    return 2 if nothing and not a.allow_empty else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -589,6 +589,9 @@ UNWIRED = {
     "review/audit-review-findings.py":
         "只验 /review 写出的发现文件能否解析、是否只落在声明读过的文件里；对象是评审报告。/review 本身是模型阅读的稿件评审，"
         "见 MODEL_READ",
+    "review/audit-finding-ledger.py":
+        "审的是评审指认的关账记录（指认 → 修改提交 → 另一位审稿人复核），对象是跨几轮评审的账，不是稿件文字；"
+        "投稿前由作者或代理对着稿件仓跑，循环里没有它要的审稿轮次和复核提交",
     "scripts/check_lost_in_conversation_bench.py":
         "校验 writing-control 基准的夹具目录（三种工作流与控制产物是否齐），对象是基准夹具，不是稿件",
     "scripts/audit-public-content.py":
