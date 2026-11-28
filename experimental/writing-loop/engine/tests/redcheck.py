@@ -1374,6 +1374,17 @@ MUTATIONS = [
      'test_hooks.GateOnlyTest.test_a_file_kept_at_a_fixed_commit_is_read_with_the_draft'),
     ("wholepaper", 'skill:audit/scripts/audit-whole-paper.py', '            if missing_path(tok, root):\n                add("data-not-found"',
      '            if False:\n                add("data-not-found"', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
+    # 全文一致性门挂到 git pre-commit 上（作者 2026-11-28：agy 和 Claude 平级，谁提交都过同一道门）：每条判断拿掉或判反，对应测试必须变红。
+    ("precommit", 'hooks/precommit.py', '        if reason:\n            lines.append(', '        if not reason:\n            lines.append(',
+     'test_precommit.PreCommitTest.test_a_commit_that_changes_the_draft_waits_for_a_passing_proposal'),
+    ("precommit", 'hooks/precommit.py', 'common_dir(os.path.expanduser(repo)) == mine', 'os.path.realpath(os.path.expanduser(repo)) == os.path.realpath(top)',
+     'test_precommit.PreCommitTest.test_a_second_writer_in_its_own_worktree_meets_the_same_gate'),
+    ("precommit", 'hooks/precommit.py', '            if not changed:\n                continue\n', '',
+     'test_precommit.PreCommitTest.test_a_commit_that_does_not_touch_the_draft_goes_through'),
+    ("precommit", 'hooks/precommit.py', '        if not LH.whole_paper_on(cfg):\n            continue\n', '',
+     'test_precommit.PreCommitTest.test_with_the_gate_off_the_draft_commits_freely'),
+    ("precommit", 'hooks/precommit.py', '    if target.exists() and MARKER not in', '    if False and MARKER not in',
+     'test_precommit.PreCommitTest.test_install_leaves_another_pre_commit_hook_alone'),
 ]
 
 
