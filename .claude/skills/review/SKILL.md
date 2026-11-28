@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review a manuscript or chapter as an external reviewer, or review the author's own work in a clean room (an isolated headless reviewer given only a review packet), producing anchored findings, a recommendation, and a ledger that keeps each finding open until a fix is committed and rechecked.
+description: Review a manuscript or chapter as an external reviewer, or the author's own work in a clean room (an isolated reviewer with only the packet), producing anchored findings, a recommendation, and a ledger closing each finding after a rechecked fix.
 allowed-tools: Read, Glob, Grep, Agent, Bash
 ---
 
@@ -103,7 +103,7 @@ claude -p "$(cat BRIEF.md)" --model <model> --setting-sources project \
   --strict-mcp-config --mcp-config .mcp-empty.json \
   --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}' \
   --tools Read,Grep,Glob,Write --allowedTools Read,Grep,Glob,Write \
-  --no-chrome --output-format json < /dev/null
+  --no-chrome --output-format json </dev/null
 ```
 
 - Tools are Read, Grep, Glob and Write only (add WebSearch only when the brief
