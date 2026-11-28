@@ -1385,6 +1385,8 @@ MUTATIONS = [
      'test_precommit.PreCommitTest.test_with_the_gate_off_the_draft_commits_freely'),
     ("precommit", 'hooks/precommit.py', '    if target.exists() and MARKER not in', '    if False and MARKER not in',
      'test_precommit.PreCommitTest.test_install_leaves_another_pre_commit_hook_alone'),
+    ("precommit", 'hooks/precommit.py', '            "  exit 0\\n"', '            "  exit 1\\n"',
+     'test_precommit.PreCommitTest.test_a_missing_gate_script_warns_and_does_not_stop_every_commit'),
 ]
 
 

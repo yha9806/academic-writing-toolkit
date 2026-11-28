@@ -91,6 +91,19 @@ def check(cwd):
     return 0, ""
 
 
+def shim_text(script, registry=None):
+    """The pre-commit shim. When the script itself is gone (the AWT checkout switched to a branch without it), the shim
+    says so loudly and lets the commit through: one manuscript's gate must not stop every commit of a busy repository,
+    most of which never touch the draft. A gate that is present but cannot check a staged draft still refuses."""
+    env = f'AWT_LOOP_REGISTRY="${{AWT_LOOP_REGISTRY:-{registry}}}" ' if registry else ""
+    return (f"#!/bin/sh\n{MARKER}\nS='{script}'\n"
+            'if [ ! -f "$S" ]; then\n'
+            '  echo "全文一致性门：$S 不在了，这次提交没有核（是门没装好，不是稿子的问题；把 AWT 检出切回有它的分支，或重装）。" >&2\n'
+            "  exit 0\n"
+            "fi\n"
+            f'{env}exec /usr/bin/python3 "$S"\n')
+
+
 def install(repo, registry=None):
     hooks = _git(repo, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
     if not hooks:
@@ -100,9 +113,8 @@ def install(repo, registry=None):
     if target.exists() and MARKER not in target.read_text(encoding="utf-8", errors="replace"):
         print(f"{target} 已经有别的 pre-commit 钩子，没有覆盖。把两者合起来要你自己定。", file=sys.stderr)
         return 2
-    env = f'AWT_LOOP_REGISTRY="${{AWT_LOOP_REGISTRY:-{registry}}}" ' if registry else ""
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(f"#!/bin/sh\n{MARKER}\n{env}exec /usr/bin/python3 {Path(__file__).resolve()}\n", encoding="utf-8")
+    target.write_text(shim_text(Path(__file__).resolve(), registry), encoding="utf-8")
     target.chmod(0o755)
     print(f"装好了：{target}")
     return 0

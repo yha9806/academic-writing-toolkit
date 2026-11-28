@@ -132,6 +132,16 @@ class PreCommitTest(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("自己坏了", err)
 
+    def test_a_missing_gate_script_warns_and_does_not_stop_every_commit(self):
+        with TempDir() as root:
+            repo, ws, head = setup(root)
+            hook = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-path", "hooks")) / "pre-commit"
+            hook.write_text(PC.shim_text(Path(root) / "gone" / "precommit.py", str(Path(root) / "registry")), encoding="utf-8")
+            change_draft(repo)
+            rc, err = commit(repo, "the gate script is gone")
+            self.assertEqual(rc, 0, err)
+            self.assertIn("不在了", err)
+
     def test_install_leaves_another_pre_commit_hook_alone(self):
         with TempDir() as root:
             repo = make_repo(root, [({DRAFT: MD}, "v1", 1_700_000_000)])
