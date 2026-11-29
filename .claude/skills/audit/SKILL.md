@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Check thesis chapters for consistency before submission — contradictory numbers, terminology drift, and broken cross-references — judge every proposed change against the whole paper and all its experiments, and read every rewritten or proposed sentence against the one it replaces before anyone sees the rewrite.
+description: Check thesis chapters for consistency before submission — contradictory numbers, terminology drift and broken cross-references — judge each proposed change against the whole paper and its experiments, and read every rewritten or proposed sentence against the one it replaces.
 allowed-tools: Read, Glob, Grep, Bash
 ---
 
