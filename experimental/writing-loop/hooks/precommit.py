@@ -81,7 +81,7 @@ def check(cwd):
             changed = staged_draft(top, cfg)
             if not changed:
                 continue
-            reason = LH.whole_paper_verdict(ws, cfg, top)
+            reason = LH.whole_paper_verdict(ws, cfg, top, changed=changed)
         except Exception as e:  # noqa: BLE001 -- a gate that did not run is not a pass
             return 1, f"全文一致性门（pre-commit）自己坏了（{type(e).__name__}：{e}），这次提交没有核。"
         if reason:

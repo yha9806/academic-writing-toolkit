@@ -4,6 +4,7 @@
     python3 audit-whole-paper.py --proposal <proposal.md or dir> [--manuscript <file or dir> ...] [--root <dir>]
                                  [--intent-card <card.md> | --experiments <list.txt>] [--questions <list.txt>]
                                  [--current <commit>] [--bib <refs.bib>] [--json]
+                                 [--ledger <findings.tsv> [--changed <file> ...]]
 
 Why this exists. On one manuscript the abstract's opening and the introduction's first paragraph were revised over
 several rounds, a word or a clause at a time, each round answering one reader's comment. Every round passed every
@@ -50,6 +51,18 @@ The writing loop's hook applies this as a gate (gates.whole_paper in a workspace
 session an edit to the draft, and a commit that changes it, are refused until the newest proposal in the workspace's
 proposals/ passes this check against the draft as committed at HEAD, with Read at naming HEAD.
 
+With --ledger (the review skill's finding ledger, closed by audit-finding-ledger.py) the proposal answers to the
+findings still open. On one manuscript (2026-11-17) a proposal declared that it broadened one of the paper's findings
+while an open review finding asked to narrow the paper's claims, and it passed this check, which did not read findings
+at all. So, with a ledger: the line 回答的指认 · Answers names the findings this change answers (or says 无); every id it
+names must be in the ledger; a positioning change says its direction on the line 方向 · Direction (narrow, broaden or
+neither), and that word must not contradict the positioning line's own (扩 / broaden against narrow, 收窄 / narrow
+against broaden); a direction against an open finding (broadening while one asks to narrow, or the reverse) is a
+finding wherever that finding sits, because positioning is the whole paper's; and with --changed (the files this
+change edits) every open finding whose location is in one of them is either answered or listed on its own line
+不回答的 · Not answered: <id>：<why>. A closed finding asks nothing of later changes. The ledger's rows are judged by
+audit-finding-ledger.py itself (beside this skill under review/scripts, or $AWT_REVIEW_DIR).
+
 What it cannot see, printed with every report: whether a verdict is right (a row marked consistent may not be; the
 author judges); whether a quotation comes from the place its row names (only that it is in the manuscript); whether
 the precedent named is the closest one; and anything about the change itself, which audit-sentence-changes.py reads.
@@ -59,6 +72,7 @@ an empty one, a manuscript, intent card or experiment list that was given but ho
 it does not recognise.
 """
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -80,7 +94,15 @@ FIELDS = {
     "precedent": ("先例", "precedent"),
     "difference": ("差别", "差在哪里", "difference"),
     "data_read": ("读过的数据", "data read"),
+    "answers": ("回答的指认", "answers"),
+    "direction": ("方向", "direction"),
 }
+NOT_ANSWERED = ("不回答的", "not answered")
+DIRECTIONS = (("narrow", ("narrow", "收窄", "缩小")), ("broaden", ("broaden", "扩")), ("neither", ("neither", "不变", "都不")))
+OPPOSITE = {"narrow": "broaden", "broaden": "narrow"}
+BROADEN_WORDS = re.compile(r"扩|broaden|expand|extend|generali[sz]", re.I)
+NARROW_WORDS = re.compile(r"收窄|缩小|narrow|restrict", re.I)
+NEGATION = re.compile(r"(?:[不没未非]|\bnot\s+|\bno\s+)$", re.I)
 LOCATIONS = {
     "title": ("title", "题目", "标题"),
     "abstract": ("abstract", "摘要"),
@@ -346,7 +368,122 @@ def missing_path(tok, root):
     return not (q if q.is_absolute() else Path(root) / q).exists()
 
 
-def check(path, manuscript_text, experiments, bib, questions=None, current=None, root=None):
+def ledger_module():
+    """audit-finding-ledger.py, which says whether each finding is open: beside this skill, or in $AWT_REVIEW_DIR."""
+    d = os.environ.get("AWT_REVIEW_DIR")
+    path = Path(d) / "audit-finding-ledger.py" if d else \
+        Path(__file__).resolve().parents[2] / "review" / "scripts" / "audit-finding-ledger.py"
+    if not path.is_file():
+        raise ValueError("the finding-ledger checker is not at %s" % path)
+    spec = importlib.util.spec_from_file_location("awt_finding_ledger", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_ledger(path, repo):
+    """[{id, state, open, asks, location, finding}], each row judged by audit-finding-ledger.py. ValueError when the
+    ledger cannot be read: a gate told to read a ledger and unable to is not a pass."""
+    mod = ledger_module()
+    try:
+        rows = mod.read_ledger(Path(path))
+    except SystemExit as e:  # the checker stops on a malformed ledger
+        raise ValueError(str(e))
+    out, seen = [], set()
+    for row in rows:
+        st = mod.state_of(row, Path(repo), seen)
+        seen.add(row["id"])
+        out.append({"id": row["id"], "state": st, "open": st not in mod.CLOSED, "asks": row["asks"],
+                    "location": row["location"], "finding": row["finding"]})
+    return out
+
+
+def _signals(text, words):
+    return any(not NEGATION.search(text[:m.start()]) for m in words.finditer(text))
+
+
+def direction_of(value):
+    low = re.sub(r"[`*_]", "", value or "").strip().casefold()
+    for name, aliases in DIRECTIONS:
+        if any(low.startswith(a) for a in aliases):
+            return name
+    return None
+
+
+def _strip_dot(p):
+    p = p.replace(os.sep, "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return p
+
+
+def lands_on(location, changed, changed_keys):
+    """Whether a finding at `location` (file:line, or a place name such as abstract) is where this change lands."""
+    loc = location.strip()
+    m = re.match(r"^(.+?):\d+(?:-\d+)?$", loc)
+    f = m.group(1) if m else loc
+    if "/" not in f and "." not in f:   # a place name rather than a file
+        return location_of(f)[0] in changed_keys
+    f = _strip_dot(f)
+    for c in map(_strip_dot, changed):
+        if c == f or c.endswith("/" + f) or f.endswith("/" + c) or c.rsplit("/", 1)[-1] == f.rsplit("/", 1)[-1]:
+            return True
+    return False
+
+
+def check_ledger(report, add, fields, own, ledger, changed, changed_keys, positioning, pos_text):
+    ids = {r["id"] for r in ledger}
+    raw = fields.get("answers")
+    answers = []
+    if raw is None or not raw.strip() or re.search(r"<[^<>\n]{2,}>", raw):
+        add("answers-missing", "回答的指认 · Answers: name the findings of the ledger this change answers, or say 无 · none")
+    else:
+        answers = [t for t in re.split(r"[,，、;；\s]+", raw) if t and t.casefold() not in NONE_WORDS]
+    not_answered = {}
+    for line in own:
+        item = LIST_ITEM.match(line)
+        m = re.match(r"^\s*([^:：|]{1,60}?)\s*[:：]\s*(.*)$", item.group(1) if item else line)
+        if m and matches(m.group(1), NOT_ANSWERED):
+            parts = re.split(r"[:：\s]+", m.group(2).strip(), 1)
+            not_answered[parts[0]] = parts[1].strip() if len(parts) > 1 else ""
+    for fid in list(answers) + list(not_answered):
+        if fid not in ids:
+            add("answers-unknown", "%s is not a finding in the ledger" % fid)
+    for fid, why in not_answered.items():
+        if placeholder(why):
+            add("not-answered-unexplained", "不回答的 · Not answered: %s needs a reason" % fid)
+
+    direction = direction_of(fields.get("direction"))
+    report["direction"], report["answers"] = direction, answers
+    if direction is None and (positioning == "yes" or fields.get("direction")):
+        add("direction-missing", "方向 · Direction: say whether this change narrows the paper's claims, broadens "
+                                 "them, or neither (narrow / broaden / neither)")
+    wide, tight = _signals(pos_text, BROADEN_WORDS), _signals(pos_text, NARROW_WORDS)
+    said = "broaden" if wide and not tight else "narrow" if tight and not wide else None
+    if direction and said and direction != said:
+        add("direction-inconsistent", "方向 · Direction says %s, but the positioning line says %s: %r"
+            % (direction, said, pos_text[:80]))
+    moving = direction or said
+    if moving in OPPOSITE:
+        against = [r for r in ledger if r["open"] and r["asks"] == OPPOSITE[moving]]
+        if against:
+            add("direction-against-finding", "this change %ss the paper while open finding(s) ask to %s it: %s. "
+                "Answer them, or close them in the ledger with a reason, before moving the other way"
+                % (moving, OPPOSITE[moving], "; ".join("%s (%s): %s" % (r["id"], r["location"], r["finding"][:80])
+                                                       for r in against)))
+    if changed is None:
+        report["open_here"] = None
+        return
+    here = [r for r in ledger if r["open"] and lands_on(r["location"], changed, changed_keys)]
+    report["open_here"] = [r["id"] for r in here]
+    unjudged = [r for r in here if r["id"] not in answers and r["id"] not in not_answered]
+    if unjudged:
+        add("finding-unjudged", "open finding(s) where this change lands are neither answered (回答的指认 · Answers) "
+            "nor listed as 不回答的 · Not answered with a reason: %s"
+            % "; ".join("%s (%s, asks %s): %s" % (r["id"], r["location"], r["asks"], r["finding"][:80]) for r in unjudged))
+
+
+def check(path, manuscript_text, experiments, bib, questions=None, current=None, root=None, ledger=None, changed=None):
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     report = {"file": str(path), "findings": [], "rows": [], "author_decides": [], "absent": []}
     add = lambda kind, detail: report["findings"].append({"kind": kind, "detail": detail})
@@ -498,6 +635,8 @@ def check(path, manuscript_text, experiments, bib, questions=None, current=None,
                     % (", ".join(missing) if missing else "no \\cite{key} or @key in %r" % value[:80]))
         if "precedent" in subs and placeholder(pfields.get("difference", "")):
             add("difference-missing", "say how this paper differs from the precedent (差别 · Difference:)")
+    if ledger is not None:
+        check_ledger(report, add, fields, own, ledger, changed, changed_keys, positioning, pos_text)
     return report
 
 
@@ -515,6 +654,10 @@ def main():
                                         "研究问题 · Research questions section is read when it has one)")
     ap.add_argument("--current", help="the version the proposal must have read (a commit); Read at must name it")
     ap.add_argument("--bib", help="the bibliography the precedent must be cited from")
+    ap.add_argument("--ledger", help="the finding ledger (review/scripts/audit-finding-ledger.py format); its commits "
+                                     "are looked up in --root, or in the ledger's own repository")
+    ap.add_argument("--changed", action="append",
+                    help="a file this change edits (repeatable): an open finding located in one must be judged")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
@@ -578,8 +721,23 @@ def main():
         if not bib:
             stop("the bibliography %s holds no entry" % args.bib)
 
-    reports = [check(p, manuscript_text, experiments, bib, questions, args.current, args.root) for p in proposals]
+    ledger = None
+    if args.ledger:
+        if not Path(args.ledger).is_file():
+            stop("no finding ledger at %s" % args.ledger)
+        try:
+            ledger = load_ledger(args.ledger, args.root or Path(args.ledger).resolve().parent)
+        except ValueError as e:
+            stop("the finding ledger %s cannot be read: %s" % (args.ledger, e))
+
+    reports = [check(p, manuscript_text, experiments, bib, questions, args.current, args.root, ledger, args.changed)
+               for p in proposals]
     not_checked = []
+    if ledger is None:
+        not_checked.append("the proposal was not read against a finding ledger (no --ledger)")
+    elif args.changed is None:
+        not_checked.append("which open findings sit where this change lands (no --changed): only the direction was "
+                           "checked against them")
     if manuscript_text is None:
         not_checked.append("quotations were not looked up in the manuscript (no --manuscript)")
     if experiments is None:
@@ -616,6 +774,8 @@ def main():
                 print("  for the author to decide: " + ", ".join(r["author_decides"]))
             if r["absent"]:
                 print("  declared absent: " + ", ".join(r["absent"]))
+            if r.get("open_here"):
+                print("  open findings where this change lands: " + ", ".join(r["open_here"]))
         for n in not_checked:
             print("not checked: " + n)
         print("%d of %d proposal(s) flagged." % (flagged, len(reports)))

@@ -819,6 +819,40 @@ class WholePaperGateTest(unittest.TestCase):
             self.assertIn("[result-source-not-found]", reason)
             self.assertIn("[data-not-found]", reason)
 
+    def test_the_gate_reads_the_finding_ledger_and_refuses_a_move_against_an_open_finding(self):
+        """Spec 2026-11-29 P1. On 2026-11-17 a proposal broadened one of a paper's findings while an open review finding
+        asked to narrow the claims, and the gate let it through: it did not read findings. With
+        gates.whole_paper.ledger the hook reads the ledger in the manuscript's checkout; the file being edited counts as
+        changed, so an open finding there must be answered or set aside with a reason."""
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            cfg = C.load(ws)
+            cfg["gates"] = {"whole_paper": {"ledger": "review/findings.tsv"}}
+            C.save(ws, cfg)
+            regs, _bad = LH.registry(str(Path(root) / "registry"))
+            base = wp_text(f"commit {head[:7]}")
+            moves = lambda direction, answers: base.replace(
+                "定位改动 · Positioning change: 否 / no\n",
+                f"定位改动 · Positioning change: 否 / no\n方向 · Direction: {direction}\n回答的指认 · Answers: {answers}\n")
+            propose(ws, moves("neither", "F1"))
+            reason = denied(LH.handle(edit(repo), regs)) or ""
+            self.assertIn("指认账", reason, "a ledger the gate was told to read and cannot is a refusal, not a pass")
+            (Path(repo) / "review").mkdir()
+            (Path(repo) / "review" / "findings.tsv").write_text(
+                "id\tmode\traised_by\tlocation\tfinding\tchecked\tfix\trecheck_by\trecheck_at\trecheck_result\tnote"
+                "\tasks\tfix_kind\tfixed_at\n"
+                "F1\tcleanroom\tr4/R1\tdrafts/DRAFT-v1.md:3\tNarrow the claim to what was tested.\ttrue\t-\t-\t-\t-\t-"
+                "\tnarrow\t-\t-\n", encoding="utf-8")
+            self.assertIsNone(LH.handle(edit(repo), regs), "answered, and not moving against it")
+            propose(ws, moves("broaden", "无"))
+            reason = denied(LH.handle(edit(repo), regs)) or ""
+            self.assertIn("[direction-against-finding]", reason)
+            self.assertIn("F1", reason)
+            propose(ws, moves("neither", "无"))
+            reason = denied(LH.handle(edit(repo), regs)) or ""
+            self.assertIn("[finding-unjudged]", reason, "the draft being edited is where the open finding sits")
+            self.assertIsNone(LH.handle(edit(repo, "notes.md"), regs), "only the draft is gated")
+
     def test_shell_writes_and_commits_that_change_the_draft_wait_too(self):
         with TempDir() as root:
             repo, ws, regs, head = setup_whole(root)

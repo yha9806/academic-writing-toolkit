@@ -96,6 +96,31 @@ class PreCommitTest(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("read-at-stale", err)
 
+    def test_a_commit_that_moves_the_paper_against_an_open_finding_is_refused(self):
+        """Spec 2026-11-29 P1: the pre-commit gate reads the finding ledger as the Claude-side gate does."""
+        with TempDir() as root:
+            repo, ws, head = setup(root)
+            cfg = C.load(ws)
+            cfg["gates"] = {"whole_paper": {"ledger": "findings.tsv"}}
+            C.save(ws, cfg)
+            (Path(repo) / "findings.tsv").write_text(
+                "id\tmode\traised_by\tlocation\tfinding\tchecked\tfix\trecheck_by\trecheck_at\trecheck_result\tnote"
+                "\tasks\tfix_kind\tfixed_at\n"
+                "F1\tcleanroom\tr4/R1\tDRAFT-v1.md:3\tNarrow the claim.\ttrue\t-\t-\t-\t-\t-\tnarrow\t-\t-\n",
+                encoding="utf-8")
+            text = proposal(f"commit {head[:7]}").replace(
+                "定位改动 · Positioning change: 否 / no\n",
+                "定位改动 · Positioning change: 否 / no\n方向 · Direction: broaden\n回答的指认 · Answers: 无\n")
+            propose(ws, text)
+            change_draft(repo)
+            rc, err = commit(repo, "broadens against F1")
+            self.assertEqual(rc, 1, err)
+            self.assertIn("direction-against-finding", err)
+            self.assertIn("F1", err)
+            propose(ws, text.replace("Direction: broaden", "Direction: neither").replace("Answers: 无", "Answers: F1"))
+            rc, err = commit(repo, "answers F1")
+            self.assertEqual(rc, 0, err)
+
     def test_a_commit_that_does_not_touch_the_draft_goes_through(self):
         with TempDir() as root:
             repo, ws, head = setup(root)

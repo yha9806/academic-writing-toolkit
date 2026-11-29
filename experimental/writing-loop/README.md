@@ -216,11 +216,24 @@ Once registered, the hooks start one resident `loop lintel` per workspace (a pid
 | state | right wing | how it reaches you |
 |---|---|---|
 | the engine failed | 跑挂了 | anomaly, red; `tool-broken` event |
+| the branch has commits the loop has not seen, a gate did not check, or the reader panel is stale | 过期 | anomaly, orange, so a resting producer leaves it up; `tool-broken` event (lintel registers no other alerting type for this producer); the line left for wishing-willow starts with `过期：` |
 | the latest change set has no traceable author message | 改动无出处 | Time Sensitive: `drift` event (registered with `attention`), the short card pops for six seconds |
 | the latest change set traces to your message | the ≤6-character reason Claude wrote in its explanation block (`标签：`), else `改了 N 句`; the small number is the sentence count | Active: `changed` event, no popup |
 | no change set yet | 还没有改动 | idle |
 
 The popup is three lines (你说 / 改了 / 读成); the expanded card is your words, Claude's reading, and the rows two lines each; the panel lists every change set newest first, with the badge `△` on the ones that trace to nothing. Missing-evidence ledger entries and refused writes into `human/` are Passive: they never reach the wings, only the panel's note and its stats, and their events carry no `attention`. Seen means gone (`labelUntilSeen`, `pillUntilSeen`).
+
+A prompt in any Claude session, at most every half hour, also looks at every registered workspace: one whose branch has
+moved past the loop's index, with no producer alive, gets a one-shot card (one manuscript took a dozen commits from other
+tools over weeks and nothing ran to notice).
+
+## The author's reading list
+
+`bin/loop reading-list <workspace> [--since <commit>]` writes `model/reading/<head7>.tsv`: the sentences that changed in
+the abstract, the introduction and the conclusion since the last landing, shuffled with a recorded seed, and one column
+for 过 or 不过. A verdict counts only with the author's message on it (`过 uuid <id>`, found in the transcripts). While a
+sentence on the newest list is unread or 不过, `loop state` is not ready; with `"reading": {}` in the config a list not
+made, or fallen behind those three sections, also blocks. The list is not sent to the author on its own.
 
 ## Tests
 

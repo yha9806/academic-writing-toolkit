@@ -610,10 +610,22 @@ def draft_changed(top, cfg):
     return bool(out and out.strip())
 
 
-def whole_paper_verdict(ws, cfg, top):
+def changed_drafts(top, cfg):
+    """The draft files the working tree or the index changes, as paths relative to the checkout."""
+    glob = cfg["draft"]["glob"]
+    specs = list(glob) if isinstance(glob, list) else [":(glob)" + glob]
+    out = _git_out(top, "status", "--porcelain", "--", *specs) or ""
+    return [ln[3:].split(" -> ")[-1].strip('"') for ln in out.splitlines() if len(ln) > 3]
+
+
+def whole_paper_verdict(ws, cfg, top, changed=None):
     """None when the newest proposal in the workspace's proposals/ passes audit-whole-paper.py against the draft as
     committed at HEAD, with Read at naming HEAD; otherwise the reason, said to the agent. Fails closed: a checker
-    that cannot run is a refusal that says so, not a pass."""
+    that cannot run is a refusal that says so, not a pass.
+
+    With gates.whole_paper.ledger (a path in the manuscript's checkout, spec 2026-11-29 P1) the proposal is also read
+    against the finding ledger: `changed` (default: the draft files with changes) are where an open finding must be
+    judged, and a direction against an open finding is refused wherever it sits."""
     head = (_git_out(top, "rev-parse", "HEAD") or "").strip()
     if not head:
         return f"全文一致性门：{top} 读不到 HEAD，这次改动没法对着全文核。"
@@ -648,7 +660,20 @@ def whole_paper_verdict(ws, cfg, top):
             bp = Path(os.path.expanduser(g["bib"]))
             bp = bp if bp.is_absolute() else Path(top) / bp
             bib = mod.bib_keys(bp) if bp.is_file() else set()
-        r = mod.check(props[-1], text, experiments, bib, questions, head, top)
+        ledger = None
+        if isinstance(g, dict) and g.get("ledger"):
+            lp = Path(os.path.expanduser(g["ledger"]))
+            lp = lp if lp.is_absolute() else Path(top) / lp
+            if not lp.is_file():
+                return (f"全文一致性门：配置里的指认账 {lp} 不在，这次改动没法对着账核。"
+                        f"把账放回去，或在 config.json 的 gates.whole_paper 里去掉 ledger。")
+            try:
+                ledger = mod.load_ledger(lp, top)
+            except ValueError as e:
+                return f"全文一致性门：指认账 {lp} 读不出（{e}），这次改动没法对着账核。"
+        if changed is None:
+            changed = changed_drafts(top, cfg)
+        r = mod.check(props[-1], text, experiments, bib, questions, head, top, ledger=ledger, changed=changed)
     except Exception as e:  # noqa: BLE001 -- an audit that did not run is not a pass
         HL.record_event(ws, "hook_error", f"全文一致性门：{type(e).__name__}：{e}")
         return f"全文一致性门自己坏了（{type(e).__name__}：{e}），这次改动没有核；修好它再改稿。"
@@ -784,7 +809,11 @@ def whole_paper_pre(payload, regs, now):
     top, what = _draft_target(payload.get("tool_name"), payload.get("tool_input"), payload, cfg)
     if not top:
         return None
-    reason = whole_paper_verdict(ws, cfg, top)
+    changed = changed_drafts(top, cfg)
+    if payload.get("tool_name") in WRITE_TOOLS and what:   # the file about to be written is where this change lands
+        rel = os.path.relpath(_real(what), _real(top)).replace(os.sep, "/")
+        changed = changed + [rel] if rel not in changed else changed
+    reason = whole_paper_verdict(ws, cfg, top, changed=changed)
     if not reason:
         return None
     HL.record_event(ws, "whole_paper_denied", f"{payload.get('tool_name')} → {what}", now=now)
@@ -946,11 +975,51 @@ def _unless_submitted(spawn):
     return run
 
 
+SWEEP_EVERY = 1800.0
+
+
+def sweep_file():
+    return Path(os.path.expanduser(os.environ.get("AWT_STALE_SWEEP") or "~/.awt/stale-sweep.json"))
+
+
+def stale_sweep(regs, now):
+    """Spec 2026-11-29 P4. A manuscript's branch can move with no Claude session on it (one manuscript, from 2026-10-11: a dozen
+    commits by other tools, and no hook fired). So a prompt in any session, at most every SWEEP_EVERY seconds, looks at every
+    registered workspace: one whose branch is past the loop's index, with no producer alive to notice, gets a one-shot
+    card, which says 过期 and stays on the notch. Never fails the prompt."""
+    p = sweep_file()
+    try:
+        last = float(json.loads(p.read_text(encoding="utf-8")).get("t", 0))
+    except (OSError, ValueError, AttributeError, TypeError):
+        last = 0.0
+    if 0 <= now - last < SWEEP_EVERY:
+        return []
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"t": now}) + "\n", encoding="utf-8")
+    except OSError:
+        return []
+    carded = []
+    for ws, cfg in regs:
+        try:
+            from loop import lintel as LN
+            from loop import stale as SL
+            from loop.cli import _producer_alive
+            if SL.behind(cfg, ws) and LN.registered(LN.lintel_home(), LN.PRODUCER) \
+                    and not _producer_alive(Path(ws) / "cache" / "lintel.pid"):
+                spawn_card(ws)
+                carded.append(ws)
+        except Exception as e:  # noqa: BLE001 -- the notch is optional
+            HL.record_event(ws, "hook_error", f"过期巡查：{type(e).__name__}：{e}")
+    return carded
+
+
 def handle(payload, regs, spawn=spawn_update, now=None):
     now = time.time() if now is None else now
     spawn = _unless_submitted(spawn)
     ev = payload.get("hook_event_name")
     if ev == "UserPromptSubmit":
+        stale_sweep(regs, now)
         return on_prompt(payload, regs, now)
     if ev == "PreToolUse":
         return on_pre_tool(payload, regs, now)

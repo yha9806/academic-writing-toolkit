@@ -1043,7 +1043,14 @@ def live_line(ws, cfg):
     except Exception as e:  # noqa: BLE001 -- a state that cannot be computed is said, never taken for "all fine"
         _LAST_STATE.pop(str(ws), None)
         paper = f"论文状态：算不出（{type(e).__name__}），不能当作没问题"
-    return paper + ("。" + cov if cov else "")
+    try:
+        from . import stale as SL
+        gone = SL.lines(cfg, ws)
+    except Exception as e:  # noqa: BLE001 -- a check that cannot run is said, not taken for "nothing stale"
+        gone = [f"过期检查跑不了（{type(e).__name__}）"]
+    # Spec 2026-11-29 P4: what went stale leads the line, so wishing-willow says it to every session of the manuscript.
+    lead = ("过期：" + "；".join(gone) + "。") if gone else ""
+    return lead + paper + ("。" + cov if cov else "")
 
 
 # The state the last live_line of this process computed, per workspace: the hook says a change of state once

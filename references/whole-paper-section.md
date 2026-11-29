@@ -29,6 +29,9 @@ below reads these headings and labels in either language.
 改动位置 · Changes at: <places this proposal edits, e.g. abstract, intro-first, result:E2>
 定位改动 · Positioning change: 是 / yes 或 否 / no
 为什么不算定位 · Why not positioning: <needed when Changes at names a positioning place and the answer is no>
+方向 · Direction: <narrow / broaden / neither; needed for a positioning change when the manuscript keeps a finding ledger>
+回答的指认 · Answers: <ids of the review findings this change answers, or 无 · none; needed with a finding ledger>
+不回答的 · Not answered: <id>：<why this change leaves it; one line per open finding where the change lands>
 读过的数据 · Data read: <data and result files read for this change, comma-separated; or 无：<why there are none>>
 
 ### 对过的地方 · Checked against
@@ -68,6 +71,14 @@ What each part asks:
   is judged against a different paper, so each round of edits after a commit starts with a new reading.
 - **Changes at.** Where this proposal edits. The places are the row names of the table, or any other words for places
   the table does not name (a section, a caption).
+- **Direction, Answers, Not answered.** Read only when the manuscript keeps a finding ledger (the review skill's
+  `audit-finding-ledger.py` format). Answers names the findings this change answers. Every open finding located in a
+  file this change edits is either answered or set aside on its own Not answered line with the reason. Direction says
+  whether a positioning change makes the paper claim less (narrow), more (broaden), or neither, and must agree with the
+  positioning line's own words. A change that broadens the paper while an open finding asks to narrow it, or the
+  reverse, is refused wherever that finding sits: on 2026-11-17 a proposal broadened one of a paper's findings while
+  an open review finding asked to narrow the claims, and passed. To go against a finding, close it in the
+  ledger first, rejected with the reason.
 - **Data read.** The data and result files you opened for this change, as paths (relative to the manuscript's
   repository, or absolute; `file#key`, `file:12-20` and `file@"text"` point into one). A paper whose numbers you did
   not reopen is a paper you judged from memory. Write `无：<reason>` only when the paper has no data.
@@ -110,7 +121,11 @@ or a data file is not there (with `--root`); when an experiment of the intent ca
 no row, or is written absent; when the effect on positioning is blank; when a `must-change` row is not listed under
 Must change with it; when a change at the title, abstract, first paragraph of the introduction, research question or
 conclusion is declared not a positioning change without a reason; and when a positioning change names no precedent, no
-difference, or (with `--bib`) a precedent the bibliography does not hold. It exits 2 when there is nothing to examine.
+difference, or (with `--bib`) a precedent the bibliography does not hold. With `--ledger <findings.tsv>` (and
+`--changed <file>` for each file the change edits) it also reports a missing Answers line, an id the ledger does not
+hold, an open finding where the change lands that is neither answered nor set aside with a reason, a positioning change
+with no direction, a direction its positioning line contradicts, and a direction against an open finding. It exits 2
+when there is nothing to examine, or when a ledger it was given cannot be read.
 The report names what it did not check (no manuscript, no root, no experiment or question list, no current commit, no
 bibliography) and ends with its limits.
 
@@ -128,7 +143,9 @@ proceed once its proposal passes; the next commit asks for a new one. A draft ch
 the turn once. A command that only reads the draft passes: copying it out to a scratch build to set and
 measure new sentences is not an edit (it was refused once, in live use, and the rule was narrowed for it); a script or
 a compiler that names the draft is taken to read it, and what it changes is caught at the end of the turn and at the
-commit. `{"whole_paper": {"also": ["supplement.tex"], "proposals": "<dir>", "bib": "refs.bib"}}` adds files the
+commit. `{"whole_paper": {"ledger": "review/findings.tsv"}}` makes the gate read the manuscript's finding ledger (in its
+checkout; a ledger named and not there is a refusal): the files the edit or the commit changes are where open findings
+must be judged. `{"whole_paper": {"also": ["supplement.tex"], "proposals": "<dir>", "bib": "refs.bib"}}` adds files the
 paper is made of besides the draft (read at HEAD with it), moves the proposals, and checks a positioning change's
 precedent against the bibliography; an `also` entry written `<commit>:<path>` is read from that commit (a title kept in
 a build skeleton outside the draft's tree). `"gate_only": true` registers a manuscript for the gate alone: for its

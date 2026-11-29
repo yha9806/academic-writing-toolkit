@@ -837,7 +837,7 @@ MUTATIONS = [
      'test_state.StateTest.test_an_unreadable_ledger_is_not_read_as_fine'),
     ("state", 'state.py', '        st["problems"].append("句子索引没建', '        None and st["problems"].append("句子索引没建',
      'test_state.StateTest.test_an_index_that_was_never_built_is_said'),
-    ("state", 'coverage.py', '    return paper + ("。" + cov if cov else "")', '    return cov',
+    ("state", 'coverage.py', '    return lead + paper + ("。" + cov if cov else "")', '    return lead + cov',
      'test_state.StateTest.test_without_a_ledger_the_line_says_the_loop_does_not_know'),
     ("state", 'overview.py', '                Path(self.cfg["_ws"]) / "cache" / "coverage" / "summary.json"] + claims',
      '                Path(self.cfg["_ws"]) / "cache" / "coverage" / "summary.json"]',
@@ -1380,8 +1380,8 @@ MUTATIONS = [
      'test_hooks.WholePaperGateTest.test_a_proposal_read_against_an_older_version_is_read_again'),
     ("wholepaper", 'skill:audit/scripts/audit-whole-paper.py', '    for q in uncovered(questions or [], asked):', '    for q in []:',
      'test_hooks.WholePaperGateTest.test_a_place_or_a_research_question_left_out_is_refused'),
-    ("wholepaper", 'hooks/loop_hook.py', '        r = mod.check(props[-1], text, experiments, bib, questions, head, top)',
-     '        r = mod.check(props[-1], text, experiments, bib, questions, head, None)', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
+    ("wholepaper", 'hooks/loop_hook.py', '        r = mod.check(props[-1], text, experiments, bib, questions, head, top, ledger=ledger',
+     '        r = mod.check(props[-1], text, experiments, bib, questions, head, None, ledger=ledger', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
     ("wholepaper", 'hooks/loop_hook.py', '        also = [a for a in (g.get("also") or [] if isinstance(g, dict) else []) if isinstance(a, str)]',
      '        also = []', 'test_hooks.WholePaperGateTest.test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head'),
     # 门只认明确写进草稿的命令（11-14 线上误拦「拷到 scratchpad 试排」）：拿掉判断、或换回守卫的宽规则，对应测试必须变红。
@@ -1416,6 +1416,61 @@ MUTATIONS = [
      'test_precommit.PreCommitTest.test_install_leaves_another_pre_commit_hook_alone'),
     ("precommit", 'hooks/precommit.py', '            "  exit 0\\n"', '            "  exit 1\\n"',
      'test_precommit.PreCommitTest.test_a_missing_gate_script_warns_and_does_not_stop_every_commit'),
+    # 在跑的那份落后 main 就报（spec 2026-11-29 P2）：接线、按补丁数、没 fetch 不放行、脚本对 main，各拿掉一处。
+    ("runningcopy", 'cli.py', '    problems, facts = problems + rp, facts + rf\n', '',
+     'test_running_copy.RunningCopyTest.test_loop_doctor_prints_it_and_exits_1'),
+    ("runningcopy", 'runningcopy.py', '        if line.startswith("+ "):', '        if line.startswith("- "):',
+     'test_running_copy.RunningCopyTest.test_a_copy_behind_main_is_reported_with_the_count'),
+    ("runningcopy", 'runningcopy.py', '    rows = missing(root, head, sha)', '    rows = missing(root, head, head)',
+     'test_running_copy.RunningCopyTest.test_a_copy_behind_main_is_reported_with_the_count'),
+    ("runningcopy", 'runningcopy.py', '    if _git(root, "cat-file", "-e", f"{sha}^{{commit}}") is None:\n        return',
+     '    if False:\n        return', 'test_running_copy.RunningCopyTest.test_a_main_the_copy_has_not_fetched_is_reported_not_passed'),
+    ("runningcopy", 'runningcopy.py', '        if f.read_bytes() != theirs.stdout:', '        if False:',
+     'test_running_copy.RunningCopyTest.test_installed_scripts_that_differ_from_main_are_reported'),    # 全文门读指认账（spec 2026-11-29 P1）：读账、改到的文件、方向相反、逐条判定，各拿掉一处。
+    ("ledgergate", 'hooks/loop_hook.py', '                ledger = mod.load_ledger(lp, top)', '                ledger = None',
+     'test_hooks.WholePaperGateTest.test_the_gate_reads_the_finding_ledger_and_refuses_a_move_against_an_open_finding'),
+    ("ledgergate", 'hooks/loop_hook.py', '            if not lp.is_file():\n                return (', '            if False:\n                return (',
+     'test_hooks.WholePaperGateTest.test_the_gate_reads_the_finding_ledger_and_refuses_a_move_against_an_open_finding'),
+    ("ledgergate", 'hooks/loop_hook.py', '        changed = changed + [rel] if rel not in changed else changed', '        pass',
+     'test_hooks.WholePaperGateTest.test_the_gate_reads_the_finding_ledger_and_refuses_a_move_against_an_open_finding'),
+    ("ledgergate", 'skill:audit/scripts/audit-whole-paper.py', '        if against:\n', '        if False:\n',
+     'test_hooks.WholePaperGateTest.test_the_gate_reads_the_finding_ledger_and_refuses_a_move_against_an_open_finding'),
+    ("ledgergate", 'skill:audit/scripts/audit-whole-paper.py', '        if against:\n', '        if False:\n',
+     'test_precommit.PreCommitTest.test_a_commit_that_moves_the_paper_against_an_open_finding_is_refused'),
+    ("ledgergate", 'skill:audit/scripts/audit-whole-paper.py',
+     '    unjudged = [r for r in here if r["id"] not in answers and r["id"] not in not_answered]', '    unjudged = []',
+     'test_hooks.WholePaperGateTest.test_the_gate_reads_the_finding_ledger_and_refuses_a_move_against_an_open_finding'),    # 作者待读单（spec 2026-11-29 P3）：只列三节、只列改过的、只认作者的消息、没读就不就绪、没读的带到下一张，各拿掉一处。
+    ("readinglist", 'readinglist.py', '    return [t for t in sentences_at(cfg, head) if t not in before]', '    return sentences_at(cfg, head)',
+     'test_readinglist.ReadingListTest.test_only_changed_sentences_of_the_abstract_introduction_and_conclusion_are_listed_in_a_fixed_shuffle'),
+    ("readinglist", 'readinglist.py', '    pats = ((cfg.get("reading") or {}).get("sections") if on(cfg) else None) or SECTIONS',
+     '    pats = (r".*",)', 'test_readinglist.ReadingListTest.test_only_changed_sentences_of_the_abstract_introduction_and_conclusion_are_listed_in_a_fixed_shuffle'),
+    ("readinglist", 'readinglist.py', '        if seen[uuid]:\n', '        if True:\n',
+     'test_readinglist.ReadingListTest.test_the_paper_is_not_ready_while_a_listed_sentence_is_unread_or_failed_and_only_the_authors_verdict_counts'),
+    ("readinglist", 'readinglist.py', '    return "unverified" if BARE.match(cell or "") else None', '    return "pass" if BARE.match(cell or "") else None',
+     'test_readinglist.ReadingListTest.test_the_paper_is_not_ready_while_a_listed_sentence_is_unread_or_failed_and_only_the_authors_verdict_counts'),
+    ("readinglist", 'state.py', '    blockers += st.get("reading") or []\n', '',
+     'test_readinglist.ReadingListTest.test_the_paper_is_not_ready_while_a_listed_sentence_is_unread_or_failed_and_only_the_authors_verdict_counts'),
+    ("readinglist", 'readinglist.py', '    carried = [r for r in prows if r["text"] in now and r["text"] not in new\n               and verdict(cfg, r["cell"], seen) != "pass"]',
+     '    carried = []', 'test_readinglist.ReadingListTest.test_an_unread_sentence_still_in_the_paper_is_carried_to_the_next_list'),
+    ("readinglist", 'readinglist.py', '                if n:\n                    out.append(f"待读单没跟上', '                if False:\n                    out.append(f"待读单没跟上',
+     'test_readinglist.ReadingListTest.test_with_reading_on_a_list_that_has_fallen_behind_the_draft_is_said'),    # 过期就催（spec 2026-11-29 P4）：落后、门没核成、读者组过期，卡不撤、许愿柳那一行带上、任何会话巡查，各拿掉一处。
+    ("stale", 'cli.py', '                    stale = SL.lines(cfg, a.workspace)', '                    stale = []',
+     'test_stale.StaleTest.test_commits_the_loop_has_not_seen_keep_the_card_up_and_lead_willows_line'),
+    ("stale", 'lintel.py', '    elif stale:\n', '    elif False:\n', 'test_stale.StaleTest.test_a_stale_card_is_kept_on_the_notch_by_rest'),
+    ("stale", 'lintel.py', '"过期", "orange", "flagged", "anomaly", True', '"过期", "orange", "flagged", "none", True',
+     'test_stale.StaleTest.test_a_stale_card_is_kept_on_the_notch_by_rest'),
+    ("stale", 'coverage.py', '    lead = ("过期：" + "；".join(gone) + "。") if gone else ""', '    lead = ""',
+     'test_stale.StaleTest.test_commits_the_loop_has_not_seen_keep_the_card_up_and_lead_willows_line'),
+    ("stale", 'stale.py', '    if not seen or seen == head:\n        return None', '    if True:\n        return None',
+     'test_stale.StaleTest.test_commits_the_loop_has_not_seen_keep_the_card_up_and_lead_willows_line'),
+    ("stale", 'stale.py', '    if not script.is_file():', '    if False:', 'test_stale.StaleTest.test_a_gate_that_cannot_check_is_stale'),
+    ("stale", 'stale.py', '    if root is not None and not (root', '    if False and not (root', 'test_stale.StaleTest.test_a_gate_that_cannot_check_is_stale'),
+    ("stale", 'stale.py', '    if errs:\n', '    if False:\n', 'test_stale.StaleTest.test_a_gate_that_cannot_check_is_stale'),
+    ("stale", 'stale.py', '    if row and row.get("status") == V.STALE:', '    if False:', 'test_stale.StaleTest.test_a_stale_reader_panel_is_stale'),
+    ("stale", 'hooks/loop_hook.py', '        stale_sweep(regs, now)\n', '',
+     'test_stale.StaleTest.test_a_prompt_in_any_session_looks_for_manuscripts_left_behind_at_most_every_half_hour'),
+    ("stale", 'hooks/loop_hook.py', '    if 0 <= now - last < SWEEP_EVERY:\n        return []\n', '',
+     'test_stale.StaleTest.test_a_prompt_in_any_session_looks_for_manuscripts_left_behind_at_most_every_half_hour'),
 ]
 
 
@@ -1427,6 +1482,8 @@ def _run_test(engine_dir, test, extra_paths=(), env_extra=None):
     # the copy has no repository root around it; the overview runs the toolkit's claim-ledger audit from the real one
     env.setdefault("LOOP_CLAIM_AUDIT", str(ENGINE.parents[2] / ".claude/skills/audit/scripts/audit-claim-ledger.py"))
     env.setdefault("AWT_ROOT", str(ENGINE.parents[2]))  # the catalogue's scripts and registries are in the real checkout
+    # a mutated copy of the audit skill reads findings through the real review skill (audit-whole-paper.ledger_module)
+    env.setdefault("AWT_REVIEW_DIR", str(ENGINE.parents[2] / ".claude/skills/review/scripts"))
     env.update(env_extra or {})
     r = subprocess.run([sys.executable, "-m", "unittest", test], cwd=engine_dir / "tests", env=env, capture_output=True)
     return r.returncode == 0

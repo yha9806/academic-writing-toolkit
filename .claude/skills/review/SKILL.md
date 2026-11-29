@@ -225,21 +225,29 @@ nothing listed them as open. Every finding that survives step 7, from a clean
 room or a cross-review, gets one row in a ledger kept with the manuscript:
 
 ```
-id	mode	raised_by	location	finding	checked	fix	recheck_by	recheck_at	recheck_result	note
-F1	cleanroom	r1/R2	sec/method.tex:88	The threshold is 0.06 here and 0.08 in the protocol.	true	3f2c9e1	r2/R3	a71d0b4	fixed	-
-F2	cross	peer-a	sec/data.tex:12	The second session was a day later.	false	-	-	-	-	The record has it a day earlier; the reviewer reversed it.
+id	mode	raised_by	location	finding	checked	fix	recheck_by	recheck_at	recheck_result	note	asks	fix_kind	fixed_at
+F1	cleanroom	r1/R2	sec/method.tex:88	The threshold is 0.06 here and 0.08 in the protocol.	true	3f2c9e1	r2/R3	a71d0b4	fixed	-	correct	text	sec/method.tex:91
+F2	cross	peer-a	sec/data.tex:12	The second session was a day later.	false	-	-	-	-	The record has it a day earlier; the reviewer reversed it.	correct	-	-
+F3	cleanroom	r4/R1	sec/intro.tex:40	The main result is claimed for every dataset; narrow it to the ones tested.	true	-	-	-	-	-	narrow	-	-
 ```
 
 - `mode` is `cleanroom` or `cross`; nothing else.
 - `checked` is `unchecked`, `true` or `false`, set by whoever checked the
   finding against the original, never by the reviewer who raised it. A
   `false` row needs a note saying why and is then closed.
-- A `true` row is closed only by the path **finding → fix commit → a different
-  reviewer reads the fixed version**: `fix` is the commit, `recheck_by` is not
-  `raised_by`, `recheck_at` is the commit the recheck's packet was built from
-  and must contain the fix, and `recheck_result` is `fixed`. A finding that
+- `asks` is what the finding asks the paper to do: `narrow` (claim less),
+  `broaden` (claim more), `correct`, `add` or `clarify`. The whole-paper gate
+  reads it: a proposal that broadens the paper while a finding asking to narrow
+  it is open (F3 above), or the reverse, is refused outright.
+- A `true` row is closed only by the path **finding → fix commit → the fixed
+  text → a different reviewer reads the fixed version**: `fix` is the commit,
+  `fixed_at` is `file:line` of the fixed text in the version the recheck read,
+  `recheck_by` is not `raised_by`, `recheck_at` is the commit the recheck's
+  packet was built from and must contain the fix, and `recheck_result` is
+  `fixed`. `fix_kind` is `text`, `analysis` or `limitation`. A finding that
   can only be answered by stating a limitation is fixed by the commit that
-  states it, and is rechecked like any other.
+  states it and rechecked like any other, but it is closed **as a limitation**
+  and counted apart: conceding a finding is not fixing it.
 
 ```
 python3 .claude/skills/review/scripts/audit-finding-ledger.py \
@@ -247,10 +255,15 @@ python3 .claude/skills/review/scripts/audit-finding-ledger.py \
 ```
 
 It exits 1 while any row is open and names each open row and why, 2 on a
-ledger with no rows, and counts clean-room and cross-review rows apart. It does
-**not** judge whether a fix is right or whether the recheck read the fixed
-lines. Before submission every row is closed; a row left open is reported to
-the author by id, not summarised.
+ledger with no rows, and counts clean-room and cross-review rows apart, and
+rows closed as a limitation apart. It does **not** judge whether a fix is right
+or whether the recheck read the fixed lines.
+
+Before submission run it with `--strict --transcripts <session transcripts>`.
+A row still open then passes only when the author said to submit with it open:
+its note carries `作者点头：uuid <id>` and a user message with that uuid is in
+the transcripts. Every other open row is reported to the author by id, not
+summarised.
 
 ## Acting on findings
 
@@ -258,9 +271,12 @@ A finding names one place; the change that answers it is judged against the
 whole paper. /review does not edit, but whoever acts on its findings writes
 each change as a proposal with the whole-paper consistency section
 (`references/whole-paper-section.md`, checked by `/audit` W) before the
-sentence itself is rewritten. Answering findings one place at a time, each
+sentence itself is rewritten, and names the findings it answers on its
+回答的指认 · Answers line. Answering findings one place at a time, each
 change passing its own sentence check, is how a paper's positioning drifts
-without any round deciding it.
+without any round deciding it. With the ledger named in the writing loop's
+`gates.whole_paper.ledger`, the gate refuses a change that moves the paper
+against an open finding (broadening while one asks to narrow).
 
 ## Recommendation vocabulary
 
