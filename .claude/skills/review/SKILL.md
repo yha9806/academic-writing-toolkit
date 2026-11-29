@@ -252,6 +252,16 @@ ledger with no rows, and counts clean-room and cross-review rows apart. It does
 lines. Before submission every row is closed; a row left open is reported to
 the author by id, not summarised.
 
+## Acting on findings
+
+A finding names one place; the change that answers it is judged against the
+whole paper. /review does not edit, but whoever acts on its findings writes
+each change as a proposal with the whole-paper consistency section
+(`references/whole-paper-section.md`, checked by `/audit` W) before the
+sentence itself is rewritten. Answering findings one place at a time, each
+change passing its own sentence check, is how a paper's positioning drifts
+without any round deciding it.
+
 ## Recommendation vocabulary
 
 Exactly one of: `accept` | `minor_revision` | `major_revision` |

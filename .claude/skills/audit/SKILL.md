@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Check thesis chapters for consistency before submission — contradictory numbers, terminology drift, and broken cross-references — and read every rewritten or proposed sentence against the one it replaces before anyone sees the rewrite.
+description: Check thesis chapters for consistency before submission — contradictory numbers, terminology drift, and broken cross-references — judge every proposed change against the whole paper and all its experiments, and read every rewritten or proposed sentence against the one it replaces before anyone sees the rewrite.
 allowed-tools: Read, Glob, Grep, Bash
 ---
 
@@ -249,12 +249,54 @@ writes nothing. Nothing to examine exits 2.
    baseline says nothing, and reading it as a pass is the failure this scan
    was added for. Method and stop rules: `references/prose-polish-method.md`.
 
+   **W. The whole paper before any one passage (every proposal, before G2)**
+
+   Every change is judged against the whole manuscript (text, supplement,
+   experiments and their results, data), never against the passage it
+   changes. Before proposing a
+   rewrite, a correction, an integration or a change in answer to a review
+   comment, read the title, the abstract, the first paragraph of the
+   introduction, the related work, the research question and the design in
+   the method, the result of every experiment with the file it comes from,
+   the first and last sentences of the conclusion and the supplement, in
+   the current version, and reopen the data the change touches. The proposal carries
+   a section headed 全文一致性 · Whole-paper consistency: what was read, where
+   the change edits, one row per place quoting its current text and saying
+   what this change does to it, the effect on what the paper is positioned
+   as, what must change with it, and for a positioning change the closest
+   published precedent and how this paper differs from it. When the intent
+   card lists the research questions, each gets its own row. Template and
+   reasons: `references/whole-paper-section.md`.
+
+   ```
+   python3 .claude/skills/audit/scripts/audit-whole-paper.py --proposal <proposal.md> --manuscript <manuscript> --root <repository> --intent-card <intent-card.md> --bib <refs.bib> --current <commit>
+   ```
+
+   Exit 1 lists what the section lacks: a missing place, an experiment of the
+   intent card with no row, a quotation that is not in the manuscript as it
+   stands, a result with no source file or a data file that is not there, a must-change place not carried into the proposal, a positioning
+   change with no precedent. Fix the proposal, not the section: a place that
+   turns out to need changing is part of this proposal, not a later round.
+   Exit 2 means nothing was examined. Without `--manuscript`,
+   `--intent-card` or `--bib` the report names what it did not check. It
+   records that the whole paper was read; it does not say the change is
+   right, and a row marked consistent is the proposer's reading, which the
+   author checks. On one manuscript the abstract's opening was revised over
+   several rounds, a clause at a time, each round answering one comment and
+   passing every sentence check, and no round asked what the paper was now
+   positioned as; the opening grew by ten lines and the third research
+   question was dropped. For a manuscript in the writing loop,
+   `gates.whole_paper` makes this binding: the loop's hook refuses an edit to
+   the draft, or a commit that changes it, until the newest proposal passes
+   against the draft at HEAD (`--current`), and says what it lacks.
+
    **G2. Rewritten sentences, one at a time (before anyone reads a proposal)**
 
    The fingerprint and structure audits measure whole documents, so a handful
    of rewrites cannot move them, and neither reads a proposal that has not been
    applied. Every proposed rewrite, and every sentence a correction adds, goes
-   through this first, as an `id, old, new` TSV (leave `old` empty for an
+   through this before anyone reads it, after W (W reads the whole paper,
+   this reads the sentences), as an `id, old, new` TSV (leave `old` empty for an
    added sentence; the file is read without quoting, and a bare `%` in a cell
    is a percent sign, not a LaTeX comment):
 

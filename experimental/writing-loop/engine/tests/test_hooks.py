@@ -697,6 +697,250 @@ class RewriteGateTest(unittest.TestCase):
             self.assertIsNone(LH.handle(tool_payload("PostToolUse", repo, "Bash", {"command": "x"}), regs, spawn=Spy()))
 
 
+WP_ROWS = [("title", '"A title"'), ("abstract", '"One sentence. Two sentence."'), ("intro-first", '"Intro one. Intro two."')] + \
+    [(k, "absent: the fixture has none") for k in
+     ("related-work", "method-question", "method-design", "result:none", "conclusion-first", "conclusion-last",
+      "supplement")]
+
+
+def wp_text(read_at, rows=None, data="无：the fixture has no data"):
+    table = "\n".join(f"| {r[0]} | {r[1]} | consistent | {r[2] if len(r) > 2 else ''} |" for r in (WP_ROWS if rows is None else rows))
+    return ("# Proposal\n\n## 全文一致性 · Whole-paper consistency\n\n"
+            f"读的版本 · Read at: {read_at}\n改动位置 · Changes at: section 2\n定位改动 · Positioning change: 否 / no\n"
+            f"读过的数据 · Data read: {data}\n\n"
+            "### 对过的地方 · Checked against\n\n| 位置 | 现在的原文 | 这处改动后 |\n|---|---|---|\n" + table + "\n\n"
+            "### 对全文定位的影响 · Effect on positioning\n\nUnchanged: the edit clarifies one sentence of section two.\n\n"
+            "### 要跟着改的 · Must change with it\n\n- 无 · none\n")
+
+
+def setup_whole(root, on=True, card=None):
+    """The draft committed, the whole-paper gate on (or off), and the head the proposals must read."""
+    repo, ws, _ = setup(root)
+    cfg = C.load(ws)
+    cfg["gates"] = {"whole_paper": on}
+    if card:
+        cfg["target"] = {"intent_card": str(card)}
+    C.save(ws, cfg)
+    regs, _bad = LH.registry(str(Path(root) / "registry"))
+    return repo, ws, regs, git(repo, "rev-parse", "HEAD")
+
+
+def propose(ws, text, name="p1.md"):
+    (Path(ws) / "proposals").mkdir(exist_ok=True)
+    p = Path(ws) / "proposals" / name
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def edit(repo, path="drafts/DRAFT-v1.md"):
+    return tool_payload("PreToolUse", repo, "Edit", {"file_path": path, "old_string": "a", "new_string": "b"})
+
+
+def denied(out):
+    h = (out or {}).get("hookSpecificOutput") or {}
+    return h.get("permissionDecisionReason") if h.get("permissionDecision") == "deny" else None
+
+
+class WholePaperGateTest(unittest.TestCase):
+    """No edit to the draft before the whole paper was read for it: every check of the loop reads the sentences that
+    changed, and a few rounds of one-sentence answers to review comments passed them all while the opening grew and
+    the third research question went missing. The gate asks for a proposal that quotes every place of the paper as
+    committed at HEAD, checked by the audit's audit-whole-paper.py."""
+
+    def test_an_edit_to_the_draft_waits_for_a_proposal_and_other_files_do_not(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            reason = denied(LH.handle(edit(repo), regs))
+            self.assertIn("改稿之前先写提案", reason or "")
+            self.assertIn(head[:7], reason)
+            self.assertIn("whole_paper_denied", [e["kind"] for e in HL.load(ws).get("events", [])])
+            self.assertIsNone(LH.handle(edit(repo, "notes.md"), regs), "only the draft is gated")
+            propose(ws, wp_text(f"commit {head[:7]}"))
+            self.assertIsNone(LH.handle(edit(repo), regs))
+
+    def test_a_proposal_read_against_an_older_version_is_read_again(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            propose(ws, wp_text(f"commit {head[:7]}"))
+            self.assertIsNone(LH.handle(edit(repo), regs))
+            d = Path(repo) / "drafts/DRAFT-v1.md"
+            d.write_text(d.read_text(encoding="utf-8").replace("Intro two.", "Intro three."), encoding="utf-8")
+            git(repo, "commit", "-q", "-am", "round 1")
+            reason = denied(LH.handle(edit(repo), regs))
+            self.assertIn("read-at-stale", reason or "")
+            self.assertIn("fragment-not-in-manuscript", reason)
+
+    def test_the_draft_is_read_as_committed_so_the_round_can_finish_its_edits(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            propose(ws, wp_text(f"commit {head[:7]}"))
+            d = Path(repo) / "drafts/DRAFT-v1.md"
+            d.write_text(d.read_text(encoding="utf-8").replace("Intro two.", "Intro three."), encoding="utf-8")
+            self.assertIsNone(LH.handle(edit(repo), regs), "the quotations are read at HEAD, not in the edited tree")
+
+    def test_a_place_or_a_research_question_left_out_is_refused(self):
+        with TempDir() as root:
+            card = Path(root) / "card.md"
+            card.write_text("# Card\n\n## 研究问题 · Research questions\n\n1. RQ1: one\n2. RQ2: two\n", encoding="utf-8")
+            repo, ws, regs, head = setup_whole(root, card=card)
+            rows = [r for r in WP_ROWS if r[0] != "conclusion-last"]
+            propose(ws, wp_text(f"commit {head[:7]}", rows))
+            self.assertIn("[location-missing]", denied(LH.handle(edit(repo), regs)) or "")
+            asked = WP_ROWS + [("question:RQ1", '"One sentence. Two sentence."'), ("question:RQ2", '"Intro one. Intro two."')]
+            propose(ws, wp_text(f"commit {head[:7]}", asked))
+            self.assertIsNone(LH.handle(edit(repo), regs))
+            card.write_text(card.read_text(encoding="utf-8") + "3. RQ3: three\n", encoding="utf-8")
+            reason = denied(LH.handle(edit(repo), regs))
+            self.assertIn("[question-missing]", reason or "")
+            self.assertIn("RQ3", reason)
+
+    def test_results_and_data_are_looked_up_in_the_manuscripts_checkout_and_the_supplement_at_head(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            (Path(repo) / "supp.md").write_text("# Supplement\n\nThe pumps were logged every night of both seasons.\n",
+                                                encoding="utf-8")
+            git(repo, "add", "supp.md")
+            git(repo, "commit", "-q", "-m", "supplement")
+            head = git(repo, "rev-parse", "HEAD")
+            rows = [r for r in WP_ROWS if r[0] not in ("result:none", "supplement")] + [
+                ("result:pumps", '"One sentence. Two sentence."', "ev/claims.json#rows"),
+                ("supplement", '"The pumps were logged every night"')]
+            propose(ws, wp_text(f"commit {head[:7]}", rows, data="ev/check.py"))
+            self.assertIn("[fragment-not-in-manuscript] supplement", denied(LH.handle(edit(repo), regs)) or "",
+                          "the supplement is not part of the draft until the gate is told so")
+            cfg = C.load(ws)
+            cfg["gates"] = {"whole_paper": {"also": ["supp.md"]}}
+            C.save(ws, cfg)
+            regs, _bad = LH.registry(str(Path(root) / "registry"))
+            self.assertIsNone(LH.handle(edit(repo), regs))
+            gone = [r if r[0] != "result:pumps" else (r[0], r[1], "ev/gone.json") for r in rows]
+            propose(ws, wp_text(f"commit {head[:7]}", gone, data="ev/none.csv"))
+            reason = denied(LH.handle(edit(repo), regs)) or ""
+            self.assertIn("[result-source-not-found]", reason)
+            self.assertIn("[data-not-found]", reason)
+
+    def test_shell_writes_and_commits_that_change_the_draft_wait_too(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            bash = lambda c: LH.handle(tool_payload("PreToolUse", repo, "Bash", {"command": c}), regs)
+            self.assertTrue(denied(bash("sed -i.bak s/One/Uno/ drafts/DRAFT-v1.md")))
+            self.assertIsNone(bash("cat drafts/DRAFT-v1.md"), "reading the draft is not writing it")
+            self.assertIsNone(bash("git commit -m x"), "a commit that does not touch the draft")
+            d = Path(repo) / "drafts/DRAFT-v1.md"
+            d.write_text(d.read_text(encoding="utf-8").replace("Intro two.", "Intro three."), encoding="utf-8")
+            self.assertTrue(denied(bash("git commit -am x")))
+            propose(ws, wp_text(f"commit {head[:7]}"))
+            self.assertIsNone(bash("git commit -am x"))
+
+    def test_a_command_that_only_reads_the_draft_passes_and_one_that_writes_it_does_not(self):
+        # Live use, 2026-11-14: copying the draft out to a scratch build to set and measure new sentences was refused.
+        # Reading the draft is not writing it; a script that changes it by a path it does not name is the Stop gate's.
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            bash = lambda c: LH.handle(tool_payload("PreToolUse", repo, "Bash", {"command": c}), regs)
+            reads = ["cp drafts/DRAFT-v1.md /tmp/scratch-copy.md && latexmk -pdf main.tex",
+                     "diff drafts/DRAFT-v1.md /tmp/x", "sed s/One/Uno/ drafts/DRAFT-v1.md > /tmp/y",
+                     "python3 build.py drafts/DRAFT-v1.md /tmp/out", "git show HEAD:drafts/DRAFT-v1.md > /tmp/z",
+                     "git diff drafts/DRAFT-v1.md", "wc -l drafts/*.md", "rsync -a drafts/DRAFT-v1.md /tmp/build/"]
+            for c in reads:
+                self.assertIsNone(bash(c), c)
+            writes = ["cp /tmp/x.md drafts/DRAFT-v1.md", "cp /tmp/DRAFT-v1.md drafts/", "echo x > drafts/DRAFT-v1.md",
+                      "echo x >> drafts/DRAFT-v1.md", "printf x | tee drafts/DRAFT-v1.md", "sed -i '' s/a/b/ drafts/*.md",
+                      "LC_ALL=C sed -i.bak s/a/b/ drafts/DRAFT-v1.md", "perl -pi -e s/a/b/ drafts/DRAFT-v1.md",
+                      "mv drafts/DRAFT-v1.md /tmp/", "git checkout -- drafts/DRAFT-v1.md",
+                      "git -C . restore drafts/DRAFT-v1.md", "dd if=/tmp/x of=drafts/DRAFT-v1.md"]
+            for c in writes:
+                self.assertTrue(denied(bash(c)), c)
+
+    def test_a_draft_changed_by_a_script_blocks_the_stop_once(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            self.assertIsNone(LH.handle(stop_payload(repo), regs, spawn=Spy()), "an unchanged draft ends the turn")
+            d = Path(repo) / "drafts/DRAFT-v1.md"
+            d.write_text(d.read_text(encoding="utf-8").replace("Intro two.", "Intro three."), encoding="utf-8")
+            out = LH.handle(stop_payload(repo), regs, spawn=Spy())
+            self.assertEqual((out or {}).get("decision"), "block", out)
+            self.assertIn("全文一致性门", out["reason"])
+            self.assertIsNone(LH.handle(stop_payload(repo, stop_hook_active=True), regs, spawn=Spy()))
+            self.assertIn("stop_gate_overridden", [e["kind"] for e in HL.load(ws).get("events", [])])
+
+    def test_with_the_gate_off_nothing_is_refused(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root, on=False)
+            self.assertIsNone(LH.handle(edit(repo), regs))
+            d = Path(repo) / "drafts/DRAFT-v1.md"
+            d.write_text(d.read_text(encoding="utf-8") + "\nMore.\n", encoding="utf-8")
+            self.assertIsNone(LH.handle(stop_payload(repo), regs, spawn=Spy()))
+
+    def test_a_checker_that_cannot_run_refuses_and_says_so(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            propose(ws, wp_text(f"commit {head[:7]}"))
+            saved = os.environ.get("AWT_AUDIT_DIR")
+            os.environ["AWT_AUDIT_DIR"] = str(Path(root) / "nowhere")
+            try:
+                reason = denied(LH.handle(edit(repo), regs))
+            finally:
+                if saved is None:
+                    os.environ.pop("AWT_AUDIT_DIR", None)
+                else:
+                    os.environ["AWT_AUDIT_DIR"] = saved
+            self.assertIn("坏了", reason or "")
+
+
+class GateOnlyTest(unittest.TestCase):
+    """A workspace registered for the whole-paper gate alone ("gate_only"): the gate holds, and nothing else of the loop
+    runs for its sessions (no recorded prompt, no reminder, no update, no producer). A manuscript close to a deadline gets
+    the gate without the rest."""
+
+    def setup_gate_only(self, root):
+        repo, ws, _regs, head = setup_whole(root)
+        cfg = C.load(ws)
+        cfg["gate_only"] = True
+        C.save(ws, cfg)
+        regs, _bad = LH.registry(str(Path(root) / "registry"))
+        return repo, ws, regs, head
+
+    def test_the_gate_holds_and_nothing_else_of_the_loop_runs(self):
+        with TempDir() as root:
+            repo, ws, regs, head = self.setup_gate_only(root)
+            self.assertIsNone(LH.handle(prompt_payload(repo), regs), "no reminder is injected")
+            self.assertFalse((Path(ws) / "human" / "comments.jsonl").exists(), "the prompt is not recorded")
+            spy = Spy()
+            draft = Path(repo) / "drafts/DRAFT-v1.md"
+            self.assertIsNone(LH.handle(tool_payload("PostToolUse", repo, "Edit", {"file_path": str(draft)}), regs, spawn=spy))
+            self.assertIsNone(LH.handle(stop_payload(repo), regs, spawn=spy))
+            self.assertIsNone(LH.handle(dict(stop_payload(repo), hook_event_name="StopFailure"), regs, spawn=spy))
+            self.assertEqual(spy.calls, [], "no update is started")
+            self.assertTrue(denied(LH.handle(edit(repo), regs)), "the gate itself still holds")
+            draft.write_text(draft.read_text(encoding="utf-8").replace("Intro two.", "Intro three."), encoding="utf-8")
+            out = LH.handle(stop_payload(repo), regs, spawn=spy)
+            self.assertEqual((out or {}).get("decision"), "block", out)
+            self.assertEqual(spy.calls, [])
+            propose(ws, wp_text(f"commit {head[:7]}"))
+            self.assertIsNone(LH.handle(edit(repo), regs))
+            self.assertIsNone(LH.handle(stop_payload(repo), regs, spawn=spy))
+
+    def test_a_file_kept_at_a_fixed_commit_is_read_with_the_draft(self):
+        with TempDir() as root:
+            repo, ws, regs, _ = setup_whole(root)
+            (Path(repo) / "skeleton.tex").write_text("\\title{Bridges That Crack Slowly}\n", encoding="utf-8")
+            git(repo, "add", "skeleton.tex")
+            git(repo, "commit", "-q", "-m", "skeleton")
+            old = git(repo, "rev-parse", "HEAD")
+            git(repo, "rm", "-q", "skeleton.tex")
+            git(repo, "commit", "-q", "-m", "the skeleton leaves the tree")
+            head = git(repo, "rev-parse", "HEAD")
+            rows = [r if r[0] != "title" else ("title", '"Bridges That Crack Slowly"') for r in WP_ROWS]
+            propose(ws, wp_text(f"commit {head[:7]}", rows))
+            self.assertIn("[fragment-not-in-manuscript] title", denied(LH.handle(edit(repo), regs)) or "")
+            cfg = C.load(ws)
+            cfg["gates"] = {"whole_paper": {"also": [f"{old[:9]}:skeleton.tex"]}}
+            C.save(ws, cfg)
+            regs, _bad = LH.registry(str(Path(root) / "registry"))
+            self.assertIsNone(LH.handle(edit(repo), regs))
+
+
 class BrokenCoverageModuleTest(unittest.TestCase):
     """The rewrite gate imports coverage inside the call. When coverage cannot be imported, the human/ guard still
     refuses, and the Stop gate says it is down rather than letting the turn end as if checked."""

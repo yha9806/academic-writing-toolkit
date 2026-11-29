@@ -76,6 +76,9 @@ CHECKS = {
     # rather than handing them an empty chapters/ directory.
     "audit/prose-view.py":
         lambda s, empty: ["python3", str(s), "--out", str(empty / "view"), str(empty / "none.tex")],
+    # No proposal to read: a directory with no proposal in it is not a proposal that passed (exit 2).
+    "audit/audit-whole-paper.py":
+        lambda s, empty: ["python3", str(s), "--proposal", str(empty)],
     # Nothing to compare: no prose in the draft, and no version before it.
     "audit/audit-sentence-changes.py":
         lambda s, empty: ["python3", str(s), "--target", str(empty), "--base", str(empty)],
