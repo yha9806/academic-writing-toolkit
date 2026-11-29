@@ -592,12 +592,14 @@ def _within(note):
 
 
 def build(summary, *, now, problems=(), notices=(), overview=None, coverage=NOT_GIVEN, turn=None, readers=None,
-          built_at=None, denials=(), overrides=(), note=None, analysis=None, ring_inputs=None):
+          built_at=None, denials=(), overrides=(), note=None, analysis=None, ring_inputs=None, stale=()):
     """从索引摘要（`index.summarize`）生成活动：一个稿件一个，永远只有一个。
     `problems` 是引擎自己的毛病；`notices` 是该知道但不是故障的事（被拦下的写入）。
     `turn` 是最近一轮（`turns.current`），`readers` 是最近一次读者组（`turns.readers_run`），`built_at` 是索引最近一次建成的时刻；
     `denials` / `overrides` 是 health 里没确认过的拦下写入与改句门放行（`health.guard_denials` / `gate_overrides`）。
-    一件事的先后（设计 B3，作者 09-22 定 B1 ②）：引擎出事 > 开工 > 本轮新出的无出处 > 在跑 > 只有读者组的落地 > 改动集 > 没有改动。"""
+    一件事的先后（设计 B3，作者 09-22 定 B1 ②）：引擎出事 > 开工 > 本轮新出的无出处 > 在跑 > 只有读者组的落地 > 改动集 > 没有改动。
+    `stale`（stale.lines）是过期了的事：循环没看到的提交、没核成的门、过期的读者组（spec 2026-11-29 P4）。它排在引擎出事之后、
+    别的之前，按 anomaly 排：来源进程收尾时 rest() 不撤它，过期的事不会因为没人在写就从刘海上消失。"""
     from . import turns as TN
     ws = summary["name"]
     lc = summary.get("latest_changeset")
@@ -633,6 +635,15 @@ def build(summary, *, now, problems=(), notices=(), overview=None, coverage=NOT_
         count, tag, pill = len(problems), f"{len(problems)} 处", f"{len(problems)} ⚠"
         popup = [("谁说的", "工具", "secondary", 1), ("跑挂了", text, "warning", 2)]
         events.append((f"tool-broken:{_sha(text)}", "tool-broken"))
+    elif stale:
+        # 过期就催（spec 2026-11-29 P4）：一篇稿件 10-11 以后十几个提交循环没看到，卡早撤了，刘海上一直安静。事件借用 tool-broken
+        # （lintel 登记表里写作循环有的、会弹的那一种），右翼写「过期」，不写「跑挂了」。
+        text = "；".join(stale)[:20000]
+        label, tone, center, rank, flagged = "过期", "orange", "flagged", "anomaly", True
+        key, when = f"stale:{_sha(text)}", now
+        count, tag, pill = len(stale), f"{len(stale)} 件", f"{len(stale)} 过期"
+        popup = [("过期", text, "warning", 2), ("稿子", status_line, "secondary", 1)]
+        events.append((f"stale:{_sha(text)}", "tool-broken"))
     elif started:
         # 开工弹卡（作者 09-22：本稿件会话里每发一条就弹）：第一行收到哪一条（时刻 · 字数，不抄原话），第二行稿子此刻的三个数。
         label, tone, center, rank, flagged = "开工", "white", "live", "event", False

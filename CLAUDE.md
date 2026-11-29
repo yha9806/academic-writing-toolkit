@@ -39,6 +39,7 @@ This project uses the academic-writing-toolkit skills for structured research an
 - Each source must have an independent notes file in `literature/reading_notes/`
 - Use British English for thesis text
 - Notes files follow the standardised format (see `literature/reading_notes/_template_NOTES.md`)
+- Judge every change against the whole manuscript — text, supplement, experiments, results and data — not the passage alone — each proposal carries a whole-paper consistency section (`references/whole-paper-section.md`, checked by `/audit` W)
 
 ## Citation
 - Citation style: harvard

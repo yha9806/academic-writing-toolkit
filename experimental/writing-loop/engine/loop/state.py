@@ -559,6 +559,9 @@ def judge(st):
         blockers.append(f"讲法页 {sp['approved']}/{sp['steps']} 步认可")
     if open_:
         blockers.append(f"待做开着 {len(open_)}")
+    # The author's reading list (spec 2026-11-29 P3): the changed sentences of the abstract, introduction and
+    # conclusion that the author has not passed keep the paper from the author's final call.
+    blockers += st.get("reading") or []
     st.update(weak=[c["id"] for c in weak], open=[t["id"] for t in open_], over_labels=labels, blockers=blockers,
               verdict=(SUBMITTED if SUBMITTED_STAGE.search(st.get("stage") or "") else NOT_READY if blockers else AUTHOR),
               next=[t["id"] for t in open_[:3]])
@@ -605,6 +608,11 @@ def compute(cfg, ws):
     except Exception as e:  # noqa: BLE001 -- said, never taken for an approved page
         st["story"] = None
         st["problems"].append(f"讲法页读不出（{type(e).__name__}）")
+    try:
+        from . import readinglist as RL
+        st["reading"] = RL.blockers(cfg, ws)
+    except Exception as e:  # noqa: BLE001 -- a list that cannot be read is not a read one
+        st["reading"] = [f"待读单读不出（{type(e).__name__}：{e}）"]
     return judge(st)
 
 

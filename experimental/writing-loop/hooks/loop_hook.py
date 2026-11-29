@@ -3,13 +3,21 @@
 
   UserPromptSubmit  in a registered manuscript session: append the prompt verbatim to human/comments.jsonl
                     and ask for the explanation block at the end of manuscript replies
-  PreToolUse        in any session: refuse a model write into a registered workspace's human/ (spec T2)
+  PreToolUse        in any session: refuse a model write into a registered workspace's human/ (spec T2); with
+                    gates.whole_paper on, in a registered session refuse an edit to the draft, or a commit that
+                    changes it, until the newest proposal passes the whole-paper consistency check against HEAD
   PostToolUse       in a registered session: a write to the draft or the ledger, or a git command -> update; with
                     gates.rewrites on, after any write tool or shell command the working tree's changed sentences are
                     read and what was flagged is added to the agent's context
   Stop              in a registered session: -> update (the transcript grew); with gates.rewrites on, a flagged rewrite
                     left unhandled in the working tree or the reply blocks the stop once (stop_hook_active then lets it
-                    through and records stop_gate_overridden)
+                    through and records stop_gate_overridden); with gates.whole_paper on, so does a draft changed in
+                    the working tree with no proposal that passes
+
+A workspace with "gate_only": true is registered for the whole-paper gate alone: for its sessions the hooks record no
+prompt, inject no reminder, start no update and no notch producer, and run no rewrite gate; they apply the gate (and the
+human/ guard, which every registered workspace has) and nothing else. It is how a manuscript gets the gate without the
+rest of the loop.
 
 Field names are the runtime's, read from the Claude Code binary (2.1.252), not from the documentation:
 prompt, tool_name, tool_input, session_id, cwd. The documentation's names have been wrong before, and a
@@ -46,6 +54,7 @@ from loop import health as HL  # noqa: E402
 REGISTRY = C.REGISTRY  # one definition: `loop doctor` checks a workspace against the same file (config.registry_path)
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 GIT_RE = re.compile(r"\bgit\b[^\n;&|]*\b(commit|merge|rebase|cherry-pick|reset|revert|pull|am)\b")
+COMMIT_RE = re.compile(r"\bgit\b[^\n;&|]*\bcommit\b")
 REMINDER = (
     "写作循环：这个会话属于已登记的稿件「{name}」。如果这一轮的回答涉及稿件（改了句子、解释了改动、回应了对稿件的评论），"
     "在回复最后加上不超过六行的解释块：\n"
@@ -496,6 +505,8 @@ def through_willow(ws, cfg, payload, role, line, now):
 
 def on_prompt(payload, regs, now):
     ws, cfg = session_ws(payload, regs)
+    if ws is not None and gate_only(cfg):
+        return None  # registered for the gate alone: the author's words are not recorded, nothing is injected
     if ws is None:
         said = []
         for hws, hcfg in history_wss(payload, regs):
@@ -546,7 +557,283 @@ def on_pre_tool(payload, regs, now):
                 "permissionDecisionReason": (
                     f"human/ 只能由钩子或界面写入（写作循环 T2）：{hit}。"
                     "作者的原话、反应和批准不由模型写；要记录作者说了什么，引用会话记录即可。")}}
+    return whole_paper_pre(payload, regs, now)
+
+
+# ---- the whole-paper gate: no edit to the draft before the whole paper was read for it -------------------------
+# Every check above reads the sentences that changed. On one manuscript a few rounds of one-sentence answers to review
+# comments each passed them all, grew the opening by ten lines and dropped the third of three research questions; no
+# round read the paper as a whole. The author asked that the toolkit constrain the writing itself, not describe it.
+
+def whole_paper_on(cfg):
+    return bool((cfg.get("gates") or {}).get("whole_paper"))
+
+
+def gate_only(cfg):
+    """Registered for the whole-paper gate and nothing else of the loop (no recording, reminders or updates)."""
+    return bool(cfg.get("gate_only"))
+
+
+def whole_paper_script():
+    """The audit's checker, in the checkout this hook belongs to (AWT_AUDIT_DIR: the copy a red check mutates)."""
+    root = Path(os.environ.get("AWT_ROOT") or Path(__file__).resolve().parents[3])
+    return Path(os.environ.get("AWT_AUDIT_DIR") or root / ".claude" / "skills" / "audit" / "scripts") / "audit-whole-paper.py"
+
+
+def proposals_dir(ws, cfg):
+    g = (cfg.get("gates") or {}).get("whole_paper")
+    d = g.get("proposals") if isinstance(g, dict) else None
+    p = Path(os.path.expanduser(d)) if d else Path(ws) / "proposals"
+    return p if p.is_absolute() else Path(ws) / p
+
+
+def _git_out(top, *args):
+    r = subprocess.run(["git", "-C", str(top), *args], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def draft_at(top, cfg, rev="HEAD"):
+    """The draft's files committed at rev: each listed file, or the newest version a glob names."""
+    out = _git_out(top, "ls-tree", "-r", "--name-only", rev) or ""
+    glob = cfg["draft"]["glob"]
+    rels = [r for r in out.splitlines() if _is_draft(r, glob)]
+    if rels and not isinstance(glob, list):
+        rels = [max(rels, key=C.version_key)]
+    return rels
+
+
+def draft_changed(top, cfg):
+    """True when the working tree or the index holds a change to the draft (a new version file counts)."""
+    glob = cfg["draft"]["glob"]
+    specs = list(glob) if isinstance(glob, list) else [":(glob)" + glob]
+    out = _git_out(top, "status", "--porcelain", "--", *specs)
+    return bool(out and out.strip())
+
+
+def changed_drafts(top, cfg):
+    """The draft files the working tree or the index changes, as paths relative to the checkout."""
+    glob = cfg["draft"]["glob"]
+    specs = list(glob) if isinstance(glob, list) else [":(glob)" + glob]
+    out = _git_out(top, "status", "--porcelain", "--", *specs) or ""
+    return [ln[3:].split(" -> ")[-1].strip('"') for ln in out.splitlines() if len(ln) > 3]
+
+
+def whole_paper_verdict(ws, cfg, top, changed=None):
+    """None when the newest proposal in the workspace's proposals/ passes audit-whole-paper.py against the draft as
+    committed at HEAD, with Read at naming HEAD; otherwise the reason, said to the agent. Fails closed: a checker
+    that cannot run is a refusal that says so, not a pass.
+
+    With gates.whole_paper.ledger (a path in the manuscript's checkout, spec 2026-11-29 P1) the proposal is also read
+    against the finding ledger: `changed` (default: the draft files with changes) are where an open finding must be
+    judged, and a direction against an open finding is refused wherever it sits."""
+    head = (_git_out(top, "rev-parse", "HEAD") or "").strip()
+    if not head:
+        return f"全文一致性门：{top} 读不到 HEAD，这次改动没法对着全文核。"
+    pdir = proposals_dir(ws, cfg)
+    props = sorted((p for p in pdir.glob("*.md") if p.is_file()), key=lambda p: p.stat().st_mtime) if pdir.is_dir() else []
+    tell = (f"提案放在 {pdir}，带「全文一致性 · Whole-paper consistency」一节，读的版本写 HEAD {head[:7]}；"
+            f"模板与理由见 references/whole-paper-section.md。")
+    if not props:
+        return "全文一致性门：改稿之前先写提案，对过全文和全部实验再动手。" + tell
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("awt_whole_paper", whole_paper_script())
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        rels = draft_at(top, cfg)
+        if not rels:
+            return f"全文一致性门：HEAD {head[:7]} 里没有草稿文件（{cfg['draft']['glob']}），没法对着全文核。"
+        g = (cfg.get("gates") or {}).get("whole_paper")
+        # the supplement and other files the paper is made of besides the draft, read at HEAD like the draft; "<rev>:<path>"
+        # reads one from a fixed commit (a title kept in a build skeleton outside the draft's tree)
+        also = [a for a in (g.get("also") or [] if isinstance(g, dict) else []) if isinstance(a, str)]
+        text = "".join(mod.flatten(_git_out(top, "show", f"{head}:{r}") or "", r.endswith(".tex")) for r in rels)
+        text += "".join(mod.flatten(_git_out(top, "show", a if ":" in a else f"{head}:{a}") or "", a.endswith(".tex"))
+                        for a in also)
+        card = (cfg.get("target") or {}).get("intent_card")
+        card = Path(os.path.expanduser(card)) if card else None
+        experiments = questions = None
+        if card and card.is_file():
+            experiments, questions = mod.experiments_from_card(card) or None, mod.questions_from_card(card)
+        bib = None
+        if isinstance(g, dict) and g.get("bib"):
+            bp = Path(os.path.expanduser(g["bib"]))
+            bp = bp if bp.is_absolute() else Path(top) / bp
+            bib = mod.bib_keys(bp) if bp.is_file() else set()
+        ledger = None
+        if isinstance(g, dict) and g.get("ledger"):
+            lp = Path(os.path.expanduser(g["ledger"]))
+            lp = lp if lp.is_absolute() else Path(top) / lp
+            if not lp.is_file():
+                return (f"全文一致性门：配置里的指认账 {lp} 不在，这次改动没法对着账核。"
+                        f"把账放回去，或在 config.json 的 gates.whole_paper 里去掉 ledger。")
+            try:
+                ledger = mod.load_ledger(lp, top)
+            except ValueError as e:
+                return f"全文一致性门：指认账 {lp} 读不出（{e}），这次改动没法对着账核。"
+        if changed is None:
+            changed = changed_drafts(top, cfg)
+        r = mod.check(props[-1], text, experiments, bib, questions, head, top, ledger=ledger, changed=changed)
+    except Exception as e:  # noqa: BLE001 -- an audit that did not run is not a pass
+        HL.record_event(ws, "hook_error", f"全文一致性门：{type(e).__name__}：{e}")
+        return f"全文一致性门自己坏了（{type(e).__name__}：{e}），这次改动没有核；修好它再改稿。"
+    if not r["findings"]:
+        return None
+    items = "；".join(f"[{f['kind']}] {f['detail']}" for f in r["findings"][:5])
+    more = f"（另有 {len(r['findings']) - 5} 条）" if len(r["findings"]) > 5 else ""
+    return (f"全文一致性门：最新的提案 {props[-1].name} 没过（{len(r['findings'])} 条）：{items}{more}。"
+            f"补的是提案：标了要跟着改的地方属于这次改动，不留到下一轮。" + tell)
+
+
+def _draft_target(tool, ti, payload, cfg):
+    """(top, what) when this tool call writes the draft or commits a change to it; (None, None) otherwise."""
+    cwd = payload.get("cwd")
+    if tool in WRITE_TOOLS:
+        t = _target(tool, ti, cwd)
+        # a session named by id that runs elsewhere: the path counts against the manuscript's checkout, as in PostToolUse
+        by_id = payload.get("session_id") in C.session_ids(cfg) and not _under(cwd, cfg["transcripts"]["cwd_prefix"])
+        top = _manuscript_top(t, cfg) if t and by_id else toplevel(cwd)
+        if t and top and _under(t, top) and _is_draft(os.path.relpath(_real(t), _real(top)).replace(os.sep, "/"),
+                                                      cfg["draft"]["glob"]):
+            return top, t
+        return None, None
+    if tool != "Bash":
+        return None, None
+    cmd, top = ti.get("command") or "", toplevel(cwd)
+    if not top:
+        return None, None
+    if COMMIT_RE.search(cmd) and draft_changed(top, cfg):
+        return top, "git commit"
+    glob = cfg["draft"]["glob"]
+    import glob as G
+    files = [os.path.join(top, g) for g in glob] if isinstance(glob, list) else G.glob(os.path.join(top, glob))
+    hit = _draft_write_hit(cmd, files, cwd)
+    return (top, hit) if hit else (None, None)
+
+
+# What writes a draft file, for the whole-paper gate. Narrower than the human/ guard on purpose: the guard refuses all
+# but known reads, since nobody may write there; the draft is the author's session's daily work, and a command that
+# only reads it must pass. In live use (2026-11-14) `cp sec/5_conclusion.tex $SP/concl216.tex`, copying the draft out
+# to a scratch build, was refused as a write. Only an unambiguous write counts here: a redirection or tee into a draft
+# file, sed/perl/ruby -i on one, a copy or link whose destination is one, mv/rm/touch/truncate naming one, dd of= one,
+# and git checkout/restore/reset/apply/mv/rm/stash/clean naming one. A script or a compiler that names the draft is
+# taken to read it; whatever a command changes by a path it does not name is seen by the Stop gate and the commit gate.
+DEST_WRITERS = {"cp", "install", "rsync", "ln", "ditto", "scp"}
+ANY_ARG_WRITERS = {"mv", "rm", "unlink", "truncate", "touch", "shred", "tee"}
+IN_PLACE = {"sed", "gsed", "perl", "ruby"}
+GIT_TREE_WRITES = {"checkout", "restore", "reset", "apply", "mv", "rm", "stash", "clean", "switch"}
+PREFIX_COMMANDS = {"env", "command", "sudo", "time", "nohup", "nice"}
+
+
+def _names_draft(word, files, cwd):
+    """A word naming one of the draft files: a path (absolute, ~, relative to cwd) or a basename glob (sec/*.tex)."""
+    tok = _unquote(word)
+    if any(c in tok for c in "*?["):
+        where = os.path.expanduser(tok)
+        if not os.path.isabs(where):
+            if not isinstance(cwd, str):
+                return False
+            where = os.path.join(cwd, where)
+        pat = os.path.join(_real(os.path.dirname(where)), os.path.basename(where))
+        return any(fnmatch.fnmatch(_real(f), pat) for f in files)
+    return any(_resolves_under(tok, f, cwd) for f in files)
+
+
+def _is_draft_dir(word, files, cwd):
+    """A word naming the directory a draft file sits in (a copy into it can land on the draft)."""
+    p = os.path.expanduser(_unquote(word))
+    if "/" not in p or (not os.path.isabs(p) and not isinstance(cwd, str)):
+        return False
+    p = p if os.path.isabs(p) else os.path.join(cwd, p)
+    return os.path.isdir(p) and any(_real(os.path.dirname(f)) == _real(p) for f in files)
+
+
+def _draft_write_hit(cmd, files, cwd):
+    """The draft file a shell command writes, as the gate reads it (see above), or None."""
+    for seg in (s.strip() for s in _segments(cmd)):
+        if not seg or not any(_names_draft(t, files, cwd) or _is_draft_dir(t, files, cwd)
+                              for t in PATHLIKE.findall(seg)):
+            continue
+        words = _words(seg)
+        if not words:
+            return seg[:80]  # names the draft and cannot be read as words: not waved through
+        for t in _redirect_targets(words):
+            if _names_draft(t, files, cwd):
+                return t
+        i = 0
+        while i < len(words) and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[i]) or _command_name(words[i]) in PREFIX_COMMANDS):
+            i += 1
+        if i >= len(words):
+            continue
+        name, args, skip = _command_name(words[i]), [], False
+        for w in words[i + 1:]:
+            if skip:
+                skip = False
+            elif set(w) <= OPERATOR and set(w) & set("<>"):
+                skip = True  # a redirection and its target, judged above
+            else:
+                args.append(_unquote(w))
+        paths = [a for a in args if not a.startswith("-")]
+        named = [a for a in paths if _names_draft(a, files, cwd)]
+        if name in DEST_WRITERS and paths:
+            dest = paths[-1]
+            if _names_draft(dest, files, cwd):
+                return dest
+            d = os.path.expanduser(dest)
+            d = d if os.path.isabs(d) else os.path.join(cwd or "", d)
+            into = [f for f in files if os.path.isdir(d) and _real(os.path.dirname(f)) == _real(d)]
+            if any(os.path.basename(_unquote(a).rstrip("/")) == os.path.basename(f) for a in paths[:-1] for f in into):
+                return dest  # a file copied into the draft's directory under a draft file's name
+        elif name in ANY_ARG_WRITERS and named:
+            return named[0]
+        elif name in IN_PLACE and named and any(
+                a == "--in-place" or a.startswith("--in-place=") or (a.startswith("-") and not a.startswith("--") and "i" in a)
+                for a in args):
+            return named[0]
+        elif name == "dd":
+            hit = next((a[3:] for a in args if a.startswith("of=") and _names_draft(a[3:], files, cwd)), None)
+            if hit:
+                return hit
+        elif name == "git" and named:
+            sub = next((a for k, a in enumerate(args) if not a.startswith("-") and not (k and args[k - 1] in ("-C", "-c"))),
+                       None)
+            if sub in GIT_TREE_WRITES:
+                return named[0]
     return None
+
+
+def whole_paper_pre(payload, regs, now):
+    ws, cfg = session_ws(payload, regs)
+    if ws is None or not whole_paper_on(cfg):
+        return None
+    top, what = _draft_target(payload.get("tool_name"), payload.get("tool_input"), payload, cfg)
+    if not top:
+        return None
+    changed = changed_drafts(top, cfg)
+    if payload.get("tool_name") in WRITE_TOOLS and what:   # the file about to be written is where this change lands
+        rel = os.path.relpath(_real(what), _real(top)).replace(os.sep, "/")
+        changed = changed + [rel] if rel not in changed else changed
+    reason = whole_paper_verdict(ws, cfg, top, changed=changed)
+    if not reason:
+        return None
+    HL.record_event(ws, "whole_paper_denied", f"{payload.get('tool_name')} → {what}", now=now)
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
+def whole_paper_stop(payload, ws, cfg, now):
+    """A draft changed in the working tree by a path the PreToolUse gate cannot see (a script, a shell variable) with
+    no passing proposal blocks the stop once, as the rewrite gate does."""
+    top = toplevel(payload.get("cwd")) or cfg.get("repo")
+    if not top or not draft_changed(top, cfg):
+        return None
+    reason = whole_paper_verdict(ws, cfg, top)
+    if not reason:
+        return None
+    if payload.get("stop_hook_active"):
+        HL.record_event(ws, "stop_gate_overridden", reason[:300], now=now)
+        return None
+    return {"decision": "block", "reason": "草稿改了，但" + reason}
 
 
 def _manuscript_top(t, cfg):
@@ -568,7 +855,7 @@ def _is_draft(rel, glob):
 
 def on_post_tool(payload, regs, now, spawn):
     ws, cfg = session_ws(payload, regs)
-    if ws is None:
+    if ws is None or gate_only(cfg):
         return None
     tool, ti = payload.get("tool_name"), payload.get("tool_input")
     if not isinstance(ti, dict):
@@ -649,11 +936,15 @@ def on_stop(payload, regs, now, spawn):
     ws, cfg = session_ws(payload, regs)
     if ws is None:
         return None
+    if gate_only(cfg):  # no update, no producer: only the gate may hold the turn
+        return whole_paper_stop(payload, ws, cfg, now) if whole_paper_on(cfg) else None
     out = None
     try:
         ensure_producer(ws)
         if (cfg.get("gates") or {}).get("rewrites"):
             out = stop_gate(payload, ws, cfg, now)
+        if out is None and whole_paper_on(cfg):
+            out = whole_paper_stop(payload, ws, cfg, now)
     finally:
         spawn(ws, "stop" if out is None else "stop:blocked")
     return out
@@ -662,8 +953,8 @@ def on_stop(payload, regs, now, spawn):
 def on_stop_failure(payload, regs, now, spawn):
     """An API error ended the turn (Claude Code fires StopFailure instead of Stop; its output is ignored). The turn is
     over, so the notch stops saying "running"; it was not finished, so no landing card. No gate: nothing can be blocked."""
-    ws, _cfg = session_ws(payload, regs)
-    if ws is not None:
+    ws, cfg = session_ws(payload, regs)
+    if ws is not None and not gate_only(cfg):
         spawn(ws, "stop:error")
     return None
 
@@ -684,11 +975,51 @@ def _unless_submitted(spawn):
     return run
 
 
+SWEEP_EVERY = 1800.0
+
+
+def sweep_file():
+    return Path(os.path.expanduser(os.environ.get("AWT_STALE_SWEEP") or "~/.awt/stale-sweep.json"))
+
+
+def stale_sweep(regs, now):
+    """Spec 2026-11-29 P4. A manuscript's branch can move with no Claude session on it (one manuscript, from 2026-10-11: a dozen
+    commits by other tools, and no hook fired). So a prompt in any session, at most every SWEEP_EVERY seconds, looks at every
+    registered workspace: one whose branch is past the loop's index, with no producer alive to notice, gets a one-shot
+    card, which says 过期 and stays on the notch. Never fails the prompt."""
+    p = sweep_file()
+    try:
+        last = float(json.loads(p.read_text(encoding="utf-8")).get("t", 0))
+    except (OSError, ValueError, AttributeError, TypeError):
+        last = 0.0
+    if 0 <= now - last < SWEEP_EVERY:
+        return []
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"t": now}) + "\n", encoding="utf-8")
+    except OSError:
+        return []
+    carded = []
+    for ws, cfg in regs:
+        try:
+            from loop import lintel as LN
+            from loop import stale as SL
+            from loop.cli import _producer_alive
+            if SL.behind(cfg, ws) and LN.registered(LN.lintel_home(), LN.PRODUCER) \
+                    and not _producer_alive(Path(ws) / "cache" / "lintel.pid"):
+                spawn_card(ws)
+                carded.append(ws)
+        except Exception as e:  # noqa: BLE001 -- the notch is optional
+            HL.record_event(ws, "hook_error", f"过期巡查：{type(e).__name__}：{e}")
+    return carded
+
+
 def handle(payload, regs, spawn=spawn_update, now=None):
     now = time.time() if now is None else now
     spawn = _unless_submitted(spawn)
     ev = payload.get("hook_event_name")
     if ev == "UserPromptSubmit":
+        stale_sweep(regs, now)
         return on_prompt(payload, regs, now)
     if ev == "PreToolUse":
         return on_pre_tool(payload, regs, now)
