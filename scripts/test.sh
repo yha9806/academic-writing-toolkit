@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/test.sh — runs the regression test suite (257 automated tests, labelled T2-T275: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251, T253 and T274 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma + T275 a bare % in a pairs cell is a percent sign) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
+# scripts/test.sh — runs the regression test suite (261 automated tests, labelled T2-T279: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251, T253 and T274 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma + T275 a bare % in a pairs cell is a percent sign + T276-T279 the finding ledger closes each review finding) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
 # Self-contained; saves and restores any state it mutates.
 # Exit 0 if all tests pass, 1 if any fail. CI-suitable.
 # Note: pipefail is intentionally NOT enabled. Several tests assert that a
@@ -3928,6 +3928,147 @@ s = json.load(sys.stdin)['sentences'][0]
 assert s['features_new']['commas'] == 1, s['features_new']
 assert 'comma' not in s['flags'], s['flags']
 "
+}
+
+# --- T276-T279: the finding ledger -------------------------------------------
+# Simulated reviews found problems that were then not fixed before submission:
+# a finding was read, agreed with, and left in a report nobody went back to.
+# The ledger gives each finding one row, from the reviewer who raised it to the
+# commit that fixed it and a different reviewer who read the fixed version.
+finding_ledger_fixture() {
+    # $1 = dir. A git repo with a fix commit and a later commit a recheck read,
+    # and a ledger with one closed row and one rejected row. Prints nothing.
+    local d="$1" fix later
+    git -C "$d" init -q || return 1
+    git -C "$d" config user.email t@example.invalid
+    git -C "$d" config user.name t
+    printf 'first\n' > "$d/ms.md"; git -C "$d" add ms.md; git -C "$d" commit -qm base
+    printf 'fixed\n' > "$d/ms.md"; git -C "$d" commit -qam fix
+    fix=$(git -C "$d" rev-parse HEAD)
+    printf 'fixed and more\n' > "$d/ms.md"; git -C "$d" commit -qam later
+    later=$(git -C "$d" rev-parse HEAD)
+    {
+        printf 'id\tmode\traised_by\tlocation\tfinding\tchecked\tfix\trecheck_by\trecheck_at\trecheck_result\tnote\n'
+        printf 'F1\tcleanroom\tr1/R2\tms.md:1\tThe rule is loosened between two sections.\ttrue\t%s\tr2/R3\t%s\tfixed\t-\n' "$fix" "$later"
+        printf 'F2\tcross\tpeer-a\tms.md:1\tThe date is a day late.\tfalse\t-\t-\t-\t-\tThe record has it a day early; the reviewer reversed it.\n'
+    } > "$d/ledger.tsv"
+}
+
+test_T276() {
+    # A ledger whose rows are all closed passes. Then one row that a reviewer
+    # raised and the author agreed with, with no fix, is planted: the check has
+    # to go red and name it. A ledger check that stays green here is the thing
+    # this exists to replace.
+    local tmp out status
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    [ "$status" = "0" ] || { rm -rf "$tmp"; echo "closed ledger: expected exit 0, got $status: $out"; return 1; }
+    printf 'F3\tcleanroom\tr1/R1\tms.md:1\tThe blinding sentence was changed.\ttrue\t-\t-\t-\t-\t-\n' >> "$tmp/ledger.tsv"
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    rm -rf "$tmp"
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+st={r['id']: r['state'] for r in d['rows']}
+assert st == {'F1': 'closed', 'F2': 'closed-rejected', 'F3': 'open-no-fix'}, st
+assert d['open'] == ['F3'], d['open']
+" || return 1
+    [ "$status" = "1" ] || { echo "planted open row: expected exit 1, got $status"; return 1; }
+}
+
+test_T277() {
+    # Closing needs a different reviewer who read a version that contains the
+    # fix. A recheck by the reviewer who raised it, or of a packet built before
+    # the fix commit, closes nothing.
+    local tmp out status base
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    base=$(git -C "$tmp" rev-list --max-parents=0 HEAD)
+    python3 - "$tmp/ledger.tsv" "$base" <<'PY'
+import sys
+p, base = sys.argv[1], sys.argv[2]
+lines = open(p).read().splitlines()
+f1 = lines[1].split("\t")
+same = list(f1); same[0] = "F4"; same[7] = same[2]                 # rechecked by the reviewer who raised it
+early = list(f1); early[0] = "F5"; early[8] = base                  # rechecked on a version before the fix
+open(p, "w").write("\n".join(lines + ["\t".join(same), "\t".join(early)]) + "\n")
+PY
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    rm -rf "$tmp"
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+st={r['id']: r['state'] for r in d['rows']}
+assert st['F1'] == 'closed', st
+assert st['F4'] == 'recheck-by-same-reviewer', st
+assert st['F5'] == 'recheck-before-fix', st
+assert set(d['open']) == {'F4', 'F5'}, d['open']
+" || return 1
+    [ "$status" = "1" ] || { echo "expected exit 1, got $status"; return 1; }
+}
+
+test_T278() {
+    # A fix commit that is not in the repository, a rejection with no reason,
+    # a finding nobody has checked against the original, and a recheck that
+    # found it not fixed: each stays open.
+    local tmp out status fix later
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    fix=$(git -C "$tmp" rev-parse HEAD~1); later=$(git -C "$tmp" rev-parse HEAD)
+    {
+        printf 'F6\tcleanroom\tr1/R1\tms.md:1\tA number does not add up.\ttrue\t0123456789abcdef0123456789abcdef01234567\tr2/R2\t%s\tfixed\t-\n' "$later"
+        printf 'F7\tcleanroom\tr1/R4\tms.md:1\tThe table is mislabelled.\tfalse\t-\t-\t-\t-\t-\n'
+        printf 'F8\tcross\tpeer-b\tms.md:1\tThe protocol disagrees with the design.\tunchecked\t-\t-\t-\t-\t-\n'
+        printf 'F9\tcleanroom\tr1/R3\tms.md:1\tThe interval is reported against the rule.\ttrue\t%s\tr2/R1\t%s\tnot-fixed\t-\n' "$fix" "$later"
+    } >> "$tmp/ledger.tsv"
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    rm -rf "$tmp"
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+st={r['id']: r['state'] for r in d['rows']}
+assert st['F6'] == 'fix-commit-missing', st
+assert st['F7'] == 'rejected-without-reason', st
+assert st['F8'] == 'open-unchecked', st
+assert st['F9'] == 'open-recheck-failed', st
+assert set(d['open']) == {'F6', 'F7', 'F8', 'F9'}, d['open']
+" || return 1
+    [ "$status" = "1" ] || { echo "expected exit 1, got $status"; return 1; }
+}
+
+test_T279() {
+    # Clean-room and cross-review findings carry different weight and are
+    # counted apart; a mode that is neither is an error. A ledger with no rows
+    # says nothing was logged and exits 2, not 0.
+    local tmp out status
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+assert d['by_mode'] == {'cleanroom': {'rows': 1, 'open': 0}, 'cross': {'rows': 1, 'open': 0}}, d['by_mode']
+" || { rm -rf "$tmp"; return 1; }
+    printf 'F10\tagy-chat\tpeer-c\tms.md:1\tSomething.\tunchecked\t-\t-\t-\t-\t-\n' >> "$tmp/ledger.tsv"
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+st={r['id']: r['state'] for r in d['rows']}
+assert st['F10'] == 'mode-unknown', st
+" || { rm -rf "$tmp"; return 1; }
+    [ "$status" = "1" ] || { rm -rf "$tmp"; echo "unknown mode: expected exit 1, got $status"; return 1; }
+    head -1 "$tmp/ledger.tsv" > "$tmp/empty.tsv"
+    python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/empty.tsv" --repo "$tmp" >/dev/null 2>&1
+    status=$?
+    rm -rf "$tmp"
+    [ "$status" = "2" ] || { echo "empty ledger: expected exit 2, got $status"; return 1; }
 }
 
 test_T275() {
@@ -8014,6 +8155,10 @@ run_test "T272 a number set as 4{,}120 reads as 4,120, and \\, is a space, not a
 run_test "T273 the comma inside 4,120 groups digits and is not counted as a comma" test_T273
 run_test "T274 float reviews: what a figure draws is set out by the elements at each end, and an end that reaches none is marked" test_T274
 run_test "T275 changed-sentence audit: a bare % in a pairs cell is a percent sign, not a comment that cuts the rest" test_T275
+run_test "T276 finding ledger: a closed ledger passes, and a planted row with no fix turns it red" test_T276
+run_test "T277 finding ledger: a recheck by the same reviewer, or of a version before the fix, closes nothing" test_T277
+run_test "T278 finding ledger: a fix not in the repository, a rejection with no reason, an unchecked finding and a failed recheck stay open" test_T278
+run_test "T279 finding ledger: clean-room and cross-review rows are counted apart, and an empty ledger exits 2" test_T279
 
 header ""
 if [[ "$RUN_RETIRED" == "1" ]]; then

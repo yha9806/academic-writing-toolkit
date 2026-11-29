@@ -172,9 +172,12 @@ for the per-skill verdicts; retired skills live under [`archive/skills/`](archiv
 
 The [`/review` instructions](.claude/skills/review/SKILL.md) distinguish external
 review of another author's submitted work from own-work review of the user's
-draft. Own-work clean-room review calls for a fresh-context subagent given only
-the manuscript and explicitly listed evidence files. If no subagent is
-available, the output must be labelled as not clean-room.
+draft. Own-work review names its kind: a clean room (an isolated headless
+reviewer given only a review packet, with planted errors to measure what it
+catches), a cross-review (a reviewer with the full context), or a
+fresh-context read; anything else is labelled as not clean-room. Every
+finding is logged in a ledger that stays open until a fix is committed and a
+different reviewer has read the fixed version.
 
 Reference documents (loaded on demand, no standing prompt cost):
 [`references/argument-checklist.md`](references/argument-checklist.md),
