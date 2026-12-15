@@ -148,7 +148,7 @@ explicit-only invocation policy.
 | note | Record structured reading notes |
 | map | Show literature coverage and writing progress |
 | integrate | Integrate reading notes into chapter drafts |
-| review | External review or an own-work review in a fresh-context clean room |
+| review | External review or an own-work clean-room review, with a ledger that closes each finding |
 | readers | Reader panel: what first-time readers carried away, against the author's intended points |
 | audit | Consistency, claim-positioning and citation-fidelity checks |
 | verify-refs | Offline BibTeX checks; online metadata checks only when requested |

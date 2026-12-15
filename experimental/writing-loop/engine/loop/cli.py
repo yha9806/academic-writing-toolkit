@@ -36,6 +36,14 @@ def cmd_doctor(a):
         problems = problems + [("registry", warn)]
     else:
         facts = facts + [("registry", f"钩子登记表里有它（{C.registry_path()}）")]
+    # Whether what runs is main (spec 2026-11-29 P2): the hooks' checkout, this manuscript's pre-commit shim, the skills.
+    from . import runningcopy as RC
+    try:
+        repo = C.load(a.workspace).get("repo")
+    except (OSError, ValueError):
+        repo = None
+    rp, rf = RC.check(skills_dest=RC.skills_dest(), extra_roots=[RC.precommit_root(repo)] if repo else [])
+    problems, facts = problems + rp, facts + rf
     for item, msg in facts:
         print(f"  · {item}: {msg}")
     for item, msg in problems:
@@ -546,6 +554,12 @@ def cmd_lintel(a):
                     except Exception as e:  # noqa: BLE001
                         problems.append(f"分析环：{type(e).__name__}：{e}")
                 cov = V.load_summary(a.workspace, cfg)
+                stale = ()
+                try:
+                    from . import stale as SL
+                    stale = SL.lines(cfg, a.workspace)   # spec 2026-11-29 P4: what went stale keeps the card up
+                except Exception as e:  # noqa: BLE001
+                    problems.append(f"过期检查：{type(e).__name__}：{e}")
                 # What the ring sees past the coverage summary: a landing, the register's decisions, the intent card, a freeze
                 # (spec 2026-09-29-ring-rounds-and-stages). One that cannot be read leaves the ring as it was for that part.
                 from . import ringinputs as RI
@@ -554,7 +568,7 @@ def cmd_lintel(a):
                                 ring_inputs=ring_inputs, coverage=cov, turn=turn, readers=readers,
                                 built_at=(HL.load(a.workspace).get("last_ok") or {}).get("t"),
                                 denials=HL.guard_denials(a.workspace), overrides=HL.gate_overrides(a.workspace),
-                                note=OUT.read(a.workspace))
+                                note=OUT.read(a.workspace), stale=stale)
                 last_sig, last_acts, last_problems, last_built = sig, acts, problems, now_t
         why = None if a.once else _quiet_reason(cfg, ws, now_t, a.idle_exit)
         # 一次性写卡（--once；钩子给没有常驻来源进程的稿件写的就是这种）没人续心跳、也没人收尾：同样不带心跳，
@@ -588,6 +602,20 @@ def cmd_lintel(a):
         if a.rounds is not None and rounds >= a.rounds:
             return 0
         _t.sleep(a.interval)
+
+
+def cmd_reading_list(a):
+    """The author's reading list for the draft at the ref (spec 2026-11-29 P3; readinglist.py)."""
+    from . import readinglist as RL
+    cfg = C.load(a.workspace)
+    try:
+        path, rows = RL.build(cfg, a.workspace, since=a.since, seed=a.seed, out=a.out)
+    except ValueError as e:
+        print(f"reading-list：{e}", file=sys.stderr)
+        return 2
+    print(f"reading-list：{len(rows)} 句（摘要、引言、结论里改过的，和上一张单上还没读过、仍在稿子里的），写在 {path}")
+    print("不单独发给作者：作者要每周一页时并进去。作者的过 / 不过要带那条消息：过 uuid <id>。")
+    return 0
 
 
 def cmd_inbox(a):
@@ -707,6 +735,13 @@ def main(argv=None):
     k.add_argument("workspace")
     k.set_defaults(fn=cmd_ack)
 
+    rl = sub.add_parser("reading-list", help="the author's reading list: changed sentences of the abstract, "
+                                             "introduction and conclusion, shuffled, one 过/不过 column")
+    rl.add_argument("workspace")
+    rl.add_argument("--since", help="the landing before (default: the newest list's own commit)")
+    rl.add_argument("--seed", type=int, help="the shuffle's seed (default: from the head commit)")
+    rl.add_argument("--out", help="write here instead of <workspace>/model/reading/<head7>.tsv")
+    rl.set_defaults(fn=cmd_reading_list)
     ib = sub.add_parser("inbox", help="register the folders the author dragged onto the lintel notch (候选 B)")
     ib.add_argument("--workspaces", required=True, help="where new workspaces are created (<root>/<repo name>)")
     ib.add_argument("--home", default=None)
