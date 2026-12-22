@@ -33,11 +33,12 @@ is flagged in packet.json (copyable_questions): a reader can answer it by copyin
 {id: persona}; an id is letters and digits, as the outputs' file names need. It overrides the workspace's
 target.readers.personas, is recorded in packet.json (personas, source.personas_file) and is part of the packet id.
 
-A Chinese manuscript (Han characters half of the units, or a quarter with Chinese punctuation: the rule of the audit
-skill's chinese-prose.py) with no personas given gets Chinese personas (PERSONAS_ZH); its prompt asks for the first
-8-12 characters of a sentence where an English one asks for the first 4-6 words, names the venue "its target venue"
-when none is given (an English one says "a journal"), and its size is printed and recorded in characters, a Latin
-word or number counted as one. The rest of the prompt is the English one.
+A Chinese manuscript (its own words, outside quotations and brackets, half Han characters, or a quarter with Chinese
+punctuation; the rule of the audit skill's chinese-prose.py, by which an English one that quotes Chinese stays
+English) with no personas given gets Chinese personas (PERSONAS_ZH); its prompt asks for the first 8-12 characters of
+a sentence where an English one asks for the first 4-6 words, names the venue "its target venue" when none is given
+(an English one says "a journal"), and its size is printed and recorded in characters, a Latin word or number counted
+as one. The rest of the prompt is the English one.
 
 Output in --out: manuscript.txt, prompt_<persona>.txt per persona, packet.json, blank_reader.json.
 
@@ -86,11 +87,35 @@ HAN = re.compile(f"[{HAN_RANGE}]")
 UNIT = re.compile(f"[{HAN_RANGE}]|[\u3040-\u30ff\uac00-\ud7af]|[A-Za-z0-9]+(?:[.,'\u2019\\-][A-Za-z0-9]+)*")
 KANA_HANGUL = re.compile("[\u3040-\u30ff\uac00-\ud7af]")
 ZH_PUNCT = re.compile("[\uff0c\u3002\uff1b\uff1a\uff01\uff1f\u3001\uff08\uff09\u300c\u300d]")
+# What a text quotes, glosses or names, innermost first. Not its own words, whatever language they are in.
+ASIDE = re.compile("``(?:(?!``|'').)*''|`[^`]*`|\u201c[^\u201c\u201d]*\u201d|\u2018[^\u2018\u2019]*\u2019|\"[^\"]*\""
+                   "|\u300c[^\u300c\u300d]*\u300d|\u300e[^\u300e\u300f]*\u300f"
+                   "|\u300a[^\u300a\u300b]*\u300b|\u3008[^\u3008\u3009]*\u3009|\uff08[^\uff08\uff09]*\uff09|\\([^()]*\\)"
+                   "|\uff3b[^\uff3b\uff3d]*\uff3d|\\[[^\\[\\]]*\\]|\u3010[^\u3010\u3011]*\u3011")
+# The words English prose cannot do without. of, and, in, for and on are left out: names and titles are full of them.
+ENGLISH_GRAMMAR = frozenset(
+    "the a an is are was were be been being which that this these those it its they their we our he his she her has have "
+    "had not as by to with from because although while when where who whose if than there".split())
+LATIN_WORD = re.compile("[A-Za-z]+(?:['\u2019-][A-Za-z]+)*")
+ENGLISH_END = re.compile(r"[.!?](?=\s|$)")
 
 
 def units(text):
     """Han characters, kana and hangul one by one; a Latin word or a number as one."""
     return UNIT.findall(text or "")
+
+
+def han_share(text):
+    us = units(text)
+    return sum(1 for u in us if HAN.fullmatch(u)) / len(us) if us else 0.0
+
+
+def own_words(text):
+    """The text without what it quotes, glosses or names; all of it when that leaves fewer than three units."""
+    left, n = text, 1
+    while n:
+        left, n = ASIDE.subn(" ", left)
+    return left if len(units(left)) >= 3 else text
 
 
 def is_chinese(text):
@@ -99,8 +124,17 @@ def is_chinese(text):
     us = units(text)
     if sum(1 for u in us if KANA_HANGUL.fullmatch(u)) >= 0.05 * len(us):
         return False
-    share = sum(1 for u in us if HAN.fullmatch(u)) / len(us)
-    return share >= 0.5 or (share >= 0.25 and bool(ZH_PUNCT.search(text)))
+    own = own_words(text)
+    share = han_share(own)
+    if share < 0.25 and ZH_PUNCT.search(own):
+        share = han_share(text)
+    if share < 0.25 or (share < 0.5 and not ZH_PUNCT.search(text)):
+        return False
+    latin = [w.lower() for w in LATIN_WORD.findall(own)]
+    if len(latin) < 3 or sum(1 for w in latin if w in ENGLISH_GRAMMAR) < 0.12 * len(latin):
+        return True
+    # English prose around Chinese words, unless the sentences are Chinese ones.
+    return len(re.findall("[\u3002\uff01\uff1f]", own)) > (0 if share >= 0.5 else len(ENGLISH_END.findall(own)))
 
 INSTRUCTIONS = """READER INSTRUCTIONS
 You are a reader, not an editor. Persona: {persona}. You have NOT read this manuscript before and know nothing about

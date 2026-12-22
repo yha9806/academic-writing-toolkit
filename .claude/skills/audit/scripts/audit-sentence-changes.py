@@ -79,16 +79,18 @@ flagged as duplicating it, with the other place named; a verbatim copy is found 
 sentence the base already had as unchanged, and a move keeps the count. These need the whole draft, so the --pairs
 form does not run them. The report counts each apart.
 
-Chinese input. A sentence in which Han characters make up at least half of the units is read the Chinese way, by
-chinese-prose.py beside this script (its docstring has the rules and every word list): sentences end at 。！？, length
-is in characters with a Latin word or number counted as one, ， 、 ： ； —— （ are the English reading's commas, colons,
-semicolons, dashes and parentheses, and clauses, prepositional phrases, adverbs, modifiers (the attributive 的) and
-linking openers come from closed word lists, not a parser. A threshold in words is converted to characters at 1.6 per
-word (three words are five characters, a 31-word ceiling is 50); none is calibrated for Chinese. With --baseline a
-run whose sentences are mostly Chinese is held to the corpus's Chinese sentences only (a corpus with too few of them
-is refused), and a sentence in the run's other language to that language's default ceilings; an English run reads the
-corpus exactly as before. The limits line then says what the Chinese reading measures and what it does not. Text with
-no Han character never reaches that module: the English reading is unchanged.
+Chinese input. A sentence whose own words are Chinese (half Han characters outside what it quotes, glosses or names)
+is read the Chinese way, by chinese-prose.py beside this script (its docstring has the rules and every word list);
+an English sentence that quotes Chinese is read as English. Sentences end at 。！？, length is in characters with a
+Latin word or number counted as one, ， 、 ： ； —— （ are the English reading's commas, colons, semicolons, dashes and
+parentheses, and clauses, prepositional phrases, adverbs, modifiers (the attributive 的) and linking openers come
+from closed word lists, not a parser. A threshold in words is converted to characters at 1.6 per word (three words
+are five characters, a 31-word ceiling is 50); none is calibrated for Chinese. With --baseline a run whose sentences
+are mostly Chinese is held to the corpus's Chinese sentences only (a corpus with too few of them is refused), and a
+sentence in the run's other language to that language's default ceilings; an English run reads the corpus exactly as
+before. Where a Chinese line is wrapped, and whether there is a space between Chinese and Latin, is not a change.
+The limits line then says what the Chinese reading measures and what it does not. Text with no Han character never
+reaches that module: the English reading is unchanged.
 
 Exit: 0 no changed sentence is flagged (including no change at all, reported as such); 1 at least one flagged;
 2 nothing to compare (no prose in the target or the base, an empty or malformed pairs file, a baseline too small
@@ -242,7 +244,7 @@ def zh():
 
 
 def is_zh(s):
-    """A sentence or text read the Chinese way: Han characters at least half of its units."""
+    """A sentence or text read the Chinese way: its own words are Chinese, whatever it quotes."""
     return not ENGLISH_ONLY and bool(s) and bool(HAN_CHAR.search(s)) and zh().is_chinese(s)
 
 
@@ -515,6 +517,8 @@ def read_prose(fp, path, units=None):
 
 
 def norm(s):
+    if HAN_CHAR.search(s):   # a line wrapped inside Chinese is not a change
+        s = zh().close_up(s) if is_zh(s) else zh().unwrap(s)
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
@@ -836,8 +840,11 @@ def multiple_without_count(s, draft_file):
 
 
 def _bound_norm(s):
-    """A sentence as the claim ledger stores it: no \\cite, no ~, lower case, spaces collapsed."""
+    """A sentence as the claim ledger stores it: no \\cite, no ~, lower case, spaces collapsed (none beside a Chinese
+    character, where the draft and the ledger may wrap or space it differently)."""
     s = re.sub(r"\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^}]*\}", " ", s).replace("~", " ")
+    if HAN_CHAR.search(s):
+        s = zh().close_up(s)
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
@@ -931,10 +938,12 @@ def read_pairs(path):
 
 def _venue_key(baseline, chinese=False):
     """What the venue's distribution depends on: the corpus files (name, size, modification time) and the code that
-    measures them (this script and the fingerprint audit it reads prose with)."""
+    measures them: this script, the fingerprint audit it reads prose with and, for a Chinese run, the Chinese reading,
+    whose word lists are there to be revised."""
     import hashlib
     h = hashlib.sha256()
-    for f in (Path(__file__).resolve(), HERE / "audit-prose-fingerprint.py"):
+    for f in (Path(__file__).resolve(), HERE / "audit-prose-fingerprint.py",
+              *([HERE / "chinese-prose.py"] if chinese else [])):
         h.update(f.read_bytes())
     for f in sorted(p for p in Path(baseline).rglob("*") if p.is_file()):
         st = f.stat()

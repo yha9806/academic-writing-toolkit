@@ -29,14 +29,14 @@ Output: each metric with the baseline's min / median / max and the target's perc
 outside the baseline's range. These are measurements, not targets: edit a sentence because it is hard to read,
 not to move a number.
 
-A Chinese target (Han characters half of its units, or a quarter with Chinese punctuation) is read the Chinese way,
-by chinese-prose.py beside this script, and only against the baseline's Chinese documents: sentences end at 。！？,
-lengths are in characters with a Latin word or number counted as one, the rates are per 100 characters
-(sub_per_100c, comma_per_100c, dash_per_100c), clauses are that module's subordinate-clause markers (a word list, not
-a parser) and commas are ， 、 and ,. Two measures are added: unpunct_run_mean and unpunct_run_max, the mean and the
-longest run of characters between two punctuation marks. The English length limits (4 to 120 words, long at 35) are
-converted at 1.6 characters per word and are uncalibrated for Chinese; the report's limits line says so. An English
-target is read as before.
+A Chinese target (its own words, outside quotations and brackets, half Han characters; chinese-prose.py beside this
+script has the rule) is read the Chinese way, by that module, and only against the baseline's Chinese documents:
+sentences end at 。！？, lengths are in characters with a Latin word or number counted as one, the rates are per 100
+characters (sub_per_100c, comma_per_100c, dash_per_100c), clauses are that module's subordinate-clause markers (a
+word list, not a parser) and commas are ， 、 and ,. Two measures are added: unpunct_run_mean and unpunct_run_max, the
+mean and the longest run of characters between two punctuation marks. The English length limits (4 to 120 words,
+long at 35) are converted at 1.6 characters per word and are uncalibrated for Chinese; the report's limits line says
+so. An English target is read as before.
 
 Exit: 0 inside the range on every metric; 1 at least one outside; 2 nothing to measure (no target prose, fewer
 baseline documents than --min-baseline, the fingerprint reader missing) or an argument it does not recognise.

@@ -5,19 +5,28 @@ audit-sentence-changes.py and audit-prose-structure.py load this module beside t
 fingerprint audit, so the two read Chinese the same way. It is a library: it makes no pass/fail claim of its own.
 Every word list and every converted threshold below can be revised here, and both audits follow.
 
-Which text is Chinese. A text is read as Chinese when Han characters make up at least ZH_SHARE (half) of its units,
-or at least ZH_SHARE_WITH_PUNCT (a quarter) when it also uses Chinese punctuation (，。；：！？、（）「」). A unit is a Han
-character, a kana or hangul character, or a run of Latin letters and digits (a word or a number, counted once). A
-text with kana or hangul in a twentieth of its units is Japanese or Korean and is not read as Chinese. Kana and hangul are counted so that Japanese or Korean text is not read as Chinese; neither is handled here.
-English text has no Han character and never reaches this module: the audits' English reading is unchanged.
+Which text is Chinese. What decides is the text's own words, not what it quotes, glosses or names: quotations,
+brackets and titles in 《》 are set aside first (unless they are nearly all of it). It is Chinese when Han characters
+make up at least ZH_SHARE (half) of the units left, or at least ZH_SHARE_WITH_PUNCT (a quarter) when it also uses
+Chinese punctuation (，。；：！？、（）「」), and it is not English prose around Chinese words. English prose is read off its
+grammar words (the, is, which, because: ENGLISH_GRAMMAR), an eighth or so of its Latin words, with no 。！？ of its
+own; below half Han, with no more 。！？ than English full stops. So "The colophon reads 乾隆御览之宝，石渠宝笈, which records the
+date." is an English sentence, however much Chinese it quotes, and an English reference list does not make a Chinese
+draft English: names and titles hold few grammar words. An English sentence that ends in 。 after unquoted Chinese is
+still taken for Chinese. A unit is a Han character, a kana or hangul character, or a run of Latin letters and digits
+(a word or a number, counted once). A text with kana or hangul in a twentieth of its units is Japanese or Korean,
+neither of which is handled here. English text with no Han character never reaches this module.
 
-Sentences end at 。！？ together with any closing quotation mark or bracket after them (”’」』）］】). A terminator inside
-a bracket or a quotation that goes on after it does not end the sentence ("（见表3。下同）" stays inside its sentence);
-when a paragraph's brackets do not balance, every terminator ends a sentence instead, so one stray mark cannot fuse
-the rest of a paragraph. ； does not end a sentence, as ; does not in the English reading: both count it as a
-semicolon inside the sentence. A piece of a Chinese paragraph that is not itself Chinese (a quoted English sentence)
-is split by the caller's English rule. Numeric citation markers (^［9, 10］^, ［12］, [3-5]) are removed first: their
-commas and brackets are not the sentence's.
+Sentences end at 。！？ together with any closing quotation mark or bracket after them (”’」』）］】). A terminator inside a
+bracket or a quotation that goes on after it does not end the sentence ("（见表3。下同）" stays inside its sentence); when
+a paragraph's brackets do not balance, every terminator ends a sentence instead, so one stray mark cannot fuse the
+rest of a paragraph. A closed quotation that English goes on after ("he wrote “漂移普遍存在。” in the margin") does not end
+the sentence either, and an apostrophe is not a closing quotation mark. ； does not end a sentence, as ; does not in
+the English reading: both count it as a semicolon inside the sentence. A piece of a Chinese paragraph that is not
+itself Chinese (a quoted English sentence) is split by the caller's English rule and otherwise left as it is. In a
+Chinese one numeric citation markers (^［9, 10］^, ［12］, [3-5]) are removed, since their commas and brackets are not
+the sentence's, and so is a space between two Chinese characters: Chinese has none, so it is where the source line
+was wrapped, and it would hide a marker word it falls inside ("由 于").
 
 Length is in units: a Han character, or a Latin word or number counted as one ("PRISMA 2020" is two). The English
 audits' thresholds are in words; a threshold of n words becomes zh_units(n) = ceil(n * ZH_UNITS_PER_WORD) units.
@@ -35,6 +44,7 @@ are word lists, not a word segmenter and not a parser. A marker the list does no
 the list names is counted wherever it occurs, whatever its role. Exclusions written beside an entry keep the commonest
 false matches out (若干 is not 若, 存在 is not 在, 更新 is not 更).
 """
+import functools
 import math
 import re
 
@@ -54,6 +64,20 @@ ZH_PUNCT = re.compile("[\uff0c\u3002\uff1b\uff1a\uff01\uff1f\u3001\uff08\uff09\u
 # Kana or hangul in a twentieth of the units makes a text Japanese or Korean, whatever its Han share.
 KANA_HANGUL = re.compile("[\u3040-\u30ff\uac00-\ud7af]")
 KANA_HANGUL_MAX = 0.05
+# What a text quotes, glosses or names, innermost first. Not its own words, whatever language they are in.
+ASIDE = re.compile("``(?:(?!``|'').)*''|`[^`]*`|\u201c[^\u201c\u201d]*\u201d|\u2018[^\u2018\u2019]*\u2019|\"[^\"]*\""
+                   "|\u300c[^\u300c\u300d]*\u300d|\u300e[^\u300e\u300f]*\u300f"
+                   "|\u300a[^\u300a\u300b]*\u300b|\u3008[^\u3008\u3009]*\u3009|\uff08[^\uff08\uff09]*\uff09|\\([^()]*\\)"
+                   "|\uff3b[^\uff3b\uff3d]*\uff3d|\\[[^\\[\\]]*\\]|\u3010[^\u3010\u3011]*\u3011")
+# The words English prose cannot do without. of, and, in, for and on are left out: names and titles are full of them.
+ENGLISH_GRAMMAR = frozenset(
+    "the a an is are was were be been being which that this these those it its they their we our he his she her has have "
+    "had not as by to with from because although while when where who whose if than there".split())
+LATIN_WORD = re.compile("[A-Za-z]+(?:['\u2019-][A-Za-z]+)*")
+ENGLISH_END = re.compile(r"[.!?](?=\s|$)")
+# Their share of the Latin words from which those are English prose. Four of this repository's documents measured 0.19
+# to 0.31, its setup pages, half commands, about 0.1, and a short reference list 0.08: a rule of thumb, not a calibration.
+ENGLISH_PROSE = 0.12
 ZH_UNITS_PER_WORD = 1.6
 
 
@@ -67,14 +91,32 @@ def han_share(text):
     return sum(1 for u in us if HAN.fullmatch(u)) / len(us) if us else 0.0
 
 
+def own_words(text):
+    """The text without what it quotes, glosses or names; all of it when that leaves fewer than three units."""
+    left, n = text, 1
+    while n:
+        left, n = ASIDE.subn(" ", left)
+    return left if len(units(left)) >= 3 else text
+
+
+@functools.lru_cache(maxsize=65536)
 def is_chinese(text):
     if not text or not HAN.search(text):
         return False
     us = units(text)
     if sum(1 for u in us if KANA_HANGUL.fullmatch(u)) >= KANA_HANGUL_MAX * len(us):
         return False   # Japanese or Korean: Han characters, but not Chinese
-    share = han_share(text)
-    return share >= ZH_SHARE or (share >= ZH_SHARE_WITH_PUNCT and bool(ZH_PUNCT.search(text)))
+    own = own_words(text)
+    share = han_share(own)
+    if share < ZH_SHARE_WITH_PUNCT and ZH_PUNCT.search(own):
+        share = han_share(text)   # "BERT、GPT、T5（以下统称为语言模型）。": Chinese, though its own words are names
+    if share < ZH_SHARE_WITH_PUNCT or (share < ZH_SHARE and not ZH_PUNCT.search(text)):
+        return False
+    latin = [w.lower() for w in LATIN_WORD.findall(own)]
+    if len(latin) < 3 or sum(1 for w in latin if w in ENGLISH_GRAMMAR) < ENGLISH_PROSE * len(latin):
+        return True
+    # English prose around Chinese words, unless the sentences are Chinese ones.
+    return len(re.findall("[\u3002\uff01\uff1f]", own)) > (0 if share >= ZH_SHARE else len(ENGLISH_END.findall(own)))
 
 
 def length(text):
@@ -89,17 +131,55 @@ def zh_units(words):
 # --------------------------------------------------------------------------------------------- sentences
 
 # Numeric citation markers, superscript or not, with half- or full-width brackets: ^［9, 10］^, ［12］, [3-5], ^[2]^.
-CITATION = re.compile(r"\^?[［\[]\s*\d+(?:\s*[-–—~～,，、]\s*\d+)*\s*[］\]]\^?")
+CITATION = re.compile(r"(?:\^\s*)?[［\[]\s*\d+(?:\s*[-–—~～,，、]\s*\d+)*\s*[］\]](?:\s*\^)?")
 TERMINATORS = "。！？"
 OPENERS = "（［【「『“‘(["
 CLOSERS = "）］】」』”’)]"
+# English that goes on after a quotation: a comma, or a word in lower case.
+GOES_ON = re.compile(r"\s*[,;:.]|\s+(?:[a-z]{2,}|a)(?=[\s.,;:!?'’-]|$)")
+# Chinese has no space between its characters: one there is a line break of the source.
+_FULL = HAN_RANGE + "，。；：！？、（）「」『』《》〈〉【】［］…"
+WRAP = re.compile(rf"(?<=[{_FULL}“”‘’])\s+(?=[{_FULL}“”‘’])|(?<=—)\s+(?=—)")
+BESIDE = re.compile(rf"(?<=[{_FULL}“‘])\s+|\s+(?=[{_FULL}”’])")
 
 
 def strip_citations(text):
     return CITATION.sub("", text or "")
 
 
-def _cut(text, balanced):
+def unwrap(text):
+    """The text without the spaces a wrapped line leaves between two Chinese characters."""
+    return WRAP.sub("", text)
+
+
+def close_up(text):
+    """For comparing two versions: no space beside a Chinese character or just inside a quotation, so that neither a
+    line break nor the optional space in "使用 LiDAR" makes them differ."""
+    return BESIDE.sub("", text)
+
+
+def _marks(text):
+    """The text, character for character, with its quotation marks told apart: straight double quotes, backticks and
+    LaTeX's `` and '' as opening and closing ones when they pair up, and an apostrophe (a ’ that closes no ‘) as a plain
+    letter."""
+    if text.count("``") == text.count("''"):
+        text = text.replace("``", "““").replace("''", "””")
+    out, single, opening = [], 0, {c: True for c in '"`' if text.count(c) % 2 == 0}
+    for c in text:
+        if c in opening:
+            opening[c] = not opening[c]
+            c = "”" if opening[c] else "“"
+        elif c == "‘":
+            single += 1
+        elif c == "’":
+            c, single = ("’", single - 1) if single else ("x", 0)
+        out.append(c)
+    return "".join(out)
+
+
+def _cut(text):
+    source, text = text, _marks(text)
+    balanced = _balanced(text)
     out, start, depth, i = [], 0, 0, 0
     while i < len(text):
         c = text[i]
@@ -108,18 +188,18 @@ def _cut(text, balanced):
         elif c in CLOSERS:
             depth = max(0, depth - 1)
         elif c in TERMINATORS:
-            j = i + 1
+            j, closed = i + 1, False
             while j < len(text) and (text[j] in TERMINATORS or text[j] in CLOSERS):
                 if text[j] in CLOSERS:
-                    depth = max(0, depth - 1)
+                    depth, closed = max(0, depth - 1), True
                 j += 1
-            if depth == 0 or not balanced:
-                out.append(text[start:j])
+            if (depth == 0 or not balanced) and not (closed and GOES_ON.match(text, j)):
+                out.append(source[start:j])
                 start = j
             i = j
             continue
         i += 1
-    out.append(text[start:])
+    out.append(source[start:])
     return out
 
 
@@ -136,18 +216,18 @@ def _balanced(text):
 
 
 def sentences(paragraph, english_split=None):
-    """A paragraph's sentences, citation markers removed. english_split (a compiled pattern) splits a piece that is
-    not itself Chinese the way the caller splits English."""
-    text = re.sub(r"\s+", " ", strip_citations(paragraph)).strip()
+    """A paragraph's sentences, the Chinese ones without citation markers and line-break spaces. english_split (a
+    compiled pattern) splits a piece that is not itself Chinese the way the caller splits English."""
+    text = re.sub(r"\s+", " ", paragraph or "").strip()
+    if is_chinese(text):
+        text = unwrap(strip_citations(text))
     out = []
-    for piece in _cut(text, _balanced(text)):
-        piece = piece.strip()
-        if not piece:
-            continue
-        if english_split is not None and not is_chinese(piece):
-            out += [s.strip() for s in english_split.split(piece) if s.strip()]
+    for piece in _cut(text):
+        if is_chinese(piece):
+            piece = [unwrap(strip_citations(piece))]
         else:
-            out.append(piece)
+            piece = english_split.split(piece) if english_split is not None else [piece]
+        out += [s.strip() for s in piece if s.strip()]
     return out
 
 
@@ -322,7 +402,8 @@ def ceiling_note(ceiling):
 
 
 LIMITS_SENTENCES = (
-    "Chinese input (Han characters half of the units, or a quarter with Chinese punctuation): "
+    "Chinese input (Han characters half of the units outside quotations and brackets, or a quarter with Chinese "
+    "punctuation, unless the words around them are English prose): "
     "length is in characters, a Latin word or number "
     "counting as one; commas are ， 、 and ,, colons ： and :, semicolons ； and ;, dashes —— (a single — joining two "
     "terms is not counted), parentheses （ and (; clauses, prepositional phrases, adverbs, modifiers (the attributive "
@@ -334,7 +415,8 @@ LIMITS_SENTENCES = (
     "took (该, 此, 这些), shares of a total, multiples of chance; the writing loop reads committed versions only")
 
 LIMITS_STRUCTURE = (
-    "Chinese input (Han characters half of the units, or a quarter with Chinese punctuation): "
+    "Chinese input (Han characters half of the units outside quotations and brackets, or a quarter with Chinese "
+    "punctuation, unless the words around them are English prose): "
     "lengths are in characters, a Latin word or number "
     "counting as one, and rates are per 100 characters; sentences are kept from 7 to 192 characters and long means "
     "56 or more (the English 4, 120 and 35 words at 1.6 characters per word, uncalibrated); clauses are the "

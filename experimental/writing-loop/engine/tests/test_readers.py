@@ -928,9 +928,15 @@ class ChineseManuscriptTest(unittest.TestCase):
         cases = [ZH_ABSTRACT, ABSTRACT, "使用LiDAR、GPS-2、RTK和GNSS设备进行测量",
                  "CIDOC概念参考模型（CIDOC Conceptual Reference Model, CIDOC CRM）",
                  "The term 非物质文化遗产 (intangible cultural heritage) is used here.",
-                 "日本語の文章はひらがなを含む。", "二〇二三年", "", "Schema.org"]
+                 "日本語の文章はひらがなを含む。", "二〇二三年", "", "Schema.org",
+                 # English that quotes Chinese, then Chinese that quotes, names or lists English
+                 "The colophon reads 乾隆御览之宝，石渠宝笈, which records the date.", "This is called 气韵生动.",
+                 "The colophon reads “乾隆御览之宝，石渠宝笈所藏。” in the margin.",
+                 "作者写道：“The colophon records the date of the seal.”", "采用the Pile、C4、BookCorpus、Wikipedia训练。",
+                 "BERT、GPT、T5、LLaMA等（以下统称为预训练语言模型）。"]
         self.assertEqual([brp.is_chinese(c) for c in cases], [zh.is_chinese(c) for c in cases])
-        self.assertEqual([brp.is_chinese(c) for c in cases], [True, False, True, True, False, False, True, False, False])
+        self.assertEqual([brp.is_chinese(c) for c in cases], [True, False, True, True, False, False, True, False, False,
+                                                          False, False, False, True, True, True])
 
 
 if __name__ == "__main__":
