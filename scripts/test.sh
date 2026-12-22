@@ -4117,12 +4117,15 @@ test_T282() {
     # Before submission (--strict) a row still open passes only when the author
     # said so: its note carries 作者点头：uuid <id> and that message is in the
     # session transcripts. Without --strict the same row stays open. A uuid not
-    # on record, or no transcripts to look in, is not an approval.
+    # on record, one that is a tool's output, or no transcripts to look in, is
+    # not an approval.
     local tmp out status
     tmp=$(mktemp -d) || return 1
     finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
     mkdir -p "$tmp/tx/proj"
-    printf '{"type":"user","uuid":"5f0c2a1e-9b7d-4c3e-8a21-6d4f0e9b1c77","message":{"role":"user","content":"F17 留着，投"}}\n' > "$tmp/tx/proj/s1.jsonl"
+    printf '{"type":"user","uuid":"5f0c2a1e-9b7d-4c3e-8a21-6d4f0e9b1c77","origin":{"kind":"human"},"message":{"role":"user","content":"F17 留着，投"}}\n' > "$tmp/tx/proj/s1.jsonl"
+    # a tool's output is a "type":"user" record as well, and is nobody's approval
+    printf '{"type":"user","uuid":"7e1d3b2f-0000-4c3e-8a21-6d4f0e9b1c77","toolUseResult":{"stdout":"ok"},"message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}\n' >> "$tmp/tx/proj/s1.jsonl"
     printf 'F17\tcleanroom\tr1/R5\tms.md:1\tThe sample is small.\ttrue\t-\t-\t-\t-\t作者点头：uuid 5f0c2a1e-9b7d-4c3e-8a21-6d4f0e9b1c77\tnarrow\t-\t-\n' >> "$tmp/ledger.tsv"
     python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" >/dev/null 2>&1
     status=$?
@@ -4141,6 +4144,10 @@ assert d['strict'] is True, d
     python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --strict --transcripts "$tmp/tx" >/dev/null 2>&1
     status=$?
     [ "$status" = "1" ] || { rm -rf "$tmp"; echo "strict, uuid not on record: expected 1, got $status"; return 1; }
+    sed -i.bak 's/5f0c2a1e-0000-4c3e-8a21-6d4f0e9b1c77\tnarrow/7e1d3b2f-0000-4c3e-8a21-6d4f0e9b1c77\tnarrow/' "$tmp/ledger.tsv"
+    python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --strict --transcripts "$tmp/tx" >/dev/null 2>&1
+    status=$?
+    [ "$status" = "1" ] || { rm -rf "$tmp"; echo "strict, the uuid of a tool's output: expected 1, got $status"; return 1; }
     python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --strict >/dev/null 2>&1
     status=$?
     rm -rf "$tmp"

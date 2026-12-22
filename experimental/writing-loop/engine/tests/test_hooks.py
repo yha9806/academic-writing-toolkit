@@ -741,6 +741,29 @@ def denied(out):
     return h.get("permissionDecisionReason") if h.get("permissionDecision") == "deny" else None
 
 
+class BrokenWorkspaceTest(unittest.TestCase):
+    """A registered workspace whose config.json does not load: the hooks act on none of it, so the session working on
+    that manuscript is told, instead of finding out from what never happened."""
+
+    def say(self, root, cwd):
+        r = subprocess.run([sys.executable, str(HOOKS / "loop_hook.py")], input=json.dumps(prompt_payload(cwd)), text=True,
+                           capture_output=True, env=dict(os.environ, AWT_LOOP_REGISTRY=str(Path(root) / "registry")))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_the_session_on_that_manuscript_is_told_and_others_are_not(self):
+        with TempDir() as root:
+            repo, ws, regs, head = setup_whole(root)
+            conf = Path(ws) / "config.json"
+            conf.write_text(conf.read_text(encoding="utf-8").rstrip()[:-1], encoding="utf-8")
+            out = self.say(root, repo)
+            self.assertIn(str(ws), out)
+            self.assertIn("都没有在跑", out)
+            elsewhere = Path(root) / "elsewhere"
+            elsewhere.mkdir()
+            self.assertNotIn(str(ws), self.say(root, elsewhere))
+
+
 class WholePaperGateTest(unittest.TestCase):
     """No edit to the draft before the whole paper was read for it: every check of the loop reads the sentences that
     changed, and a few rounds of one-sentence answers to review comments passed them all while the opening grew and
@@ -757,6 +780,27 @@ class WholePaperGateTest(unittest.TestCase):
             self.assertIsNone(LH.handle(edit(repo, "notes.md"), regs), "only the draft is gated")
             propose(ws, wp_text(f"commit {head[:7]}"))
             self.assertIsNone(LH.handle(edit(repo), regs))
+
+    def test_a_draft_whose_name_is_not_ascii_is_found_and_judged(self):
+        """git quotes such a name unless asked for NUL-separated names, so the gate said the draft was not in HEAD and
+        refused every proposal."""
+        with TempDir() as root:
+            repo, ws, regs, _ = setup_whole(root)
+            git(repo, "mv", "drafts/DRAFT-v1.md", "drafts/初稿-v1.md")
+            git(repo, "commit", "-q", "-m", "a Chinese name")
+            head = git(repo, "rev-parse", "HEAD")
+            cfg = C.load(ws)
+            cfg["draft"]["glob"] = "drafts/初稿-v*.md"
+            C.save(ws, cfg)
+            regs, _bad = LH.registry(str(Path(root) / "registry"))
+            propose(ws, wp_text(f"commit {head[:7]}"))
+            self.assertIsNone(LH.handle(edit(repo, "drafts/初稿-v1.md"), regs))
+            d = Path(repo) / "drafts/初稿-v1.md"
+            d.write_text(d.read_text(encoding="utf-8").replace("Intro two.", "Intro three."), encoding="utf-8")
+            self.assertEqual(LH.changed_drafts(repo, cfg), ["drafts/初稿-v1.md"])
+            git(repo, "commit", "-q", "-am", "edited")
+            git(repo, "mv", "drafts/初稿-v1.md", "drafts/初稿-v2.md")
+            self.assertEqual(LH.changed_drafts(repo, cfg), ["drafts/初稿-v2.md"], "a renamed file goes by its new name")
 
     def test_a_proposal_read_against_an_older_version_is_read_again(self):
         with TempDir() as root:

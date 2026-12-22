@@ -125,5 +125,81 @@ class PrimaryByIdTest(unittest.TestCase):
             self.assertIn("s7.jsonl", [Path(f).name for f in RI._transcript_files(cfg)])
 
 
+class AuthorMessageTest(unittest.TestCase):
+    """A decision, an approval or a verdict names the author's message by uuid. In a transcript a tool's output is a
+    `type: user` record too, and most of them are; only a record the author typed may carry the author's word."""
+
+    OLD = "2026-11-29T00:00:00Z"
+    #: name -> (record, is it the author's message)
+    CASES = {
+        "typed": (human(OLD, "可以"), True),
+        "typed while Claude worked": ({"type": "attachment", "timestamp": OLD, "attachment": {
+            "type": "queued_command", "prompt": "可以", "commandMode": "prompt", "origin": {"kind": "human"}}}, True),
+        "a tool's output": ({"type": "user", "timestamp": OLD, "toolUseResult": {"stdout": "x"}, "message": {
+            "role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "x"}]}}, False),
+        "a finished task": ({"type": "user", "timestamp": OLD, "origin": {"kind": "task-notification"},
+                             "message": {"role": "user", "content": "<task-notification>done</task-notification>"}}, False),
+        "a queued task notice": ({"type": "attachment", "timestamp": OLD, "attachment": {
+            "type": "queued_command", "prompt": "done", "origin": {"kind": "task-notification"}}}, False),
+        "a sub-agent's prompt": (human(OLD, "go", isSidechain=True), False),
+        "a compaction summary": ({"type": "user", "timestamp": OLD, "isCompactSummary": True,
+                                  "message": {"role": "user", "content": "The author approved"}}, False),
+        "injected text": (human(OLD, "skill text", isMeta=True), False),
+        "a shell command they ran": (human(OLD, "<bash-input>ls</bash-input>"), False),
+        "of unknown origin": ({"type": "user", "timestamp": OLD, "message": {"role": "user", "content": "可以"}}, False),
+        "Claude's reply": ({"type": "assistant", "timestamp": OLD, "message": {"role": "assistant", "content": []}}, False),
+    }
+
+    def each(self):
+        for i, (name, (rec, theirs)) in enumerate(self.CASES.items(), 1):
+            yield name, {**rec, "uuid": f"0000000{i:x}-0000-4000-8000-000000000000"}, theirs
+
+    def test_only_a_message_the_author_typed_approves(self):
+        from loop import targets as TG
+        with TempDir() as root:
+            repo = make_repo(root, [({"drafts/DRAFT-v1.md": draft_md("T", "A.", ["B."])}, "v1", 1_789_000_000)])
+            projects = make_transcripts(root, repo, "main", [r for _, r, _ in self.each()])
+            cfg = C.load(workspace(root, repo, "main", projects=projects))
+            for name, rec, theirs in self.each():
+                self.assertEqual(TG._approval_in_transcripts(cfg, rec["uuid"]), theirs, name)
+                self.assertEqual(TG._approval_in_transcripts(cfg, rec["uuid"][:9]), theirs, f"{name}, by its first characters")
+
+    def test_the_finding_ledger_goes_by_the_same_rule(self):
+        import importlib.util
+        import os
+        root = Path(os.environ.get("AWT_ROOT") or Path(__file__).resolve().parents[4])
+        scripts = Path(os.environ.get("AWT_REVIEW_DIR") or root / ".claude" / "skills" / "review" / "scripts")
+        spec = importlib.util.spec_from_file_location("finding_ledger", scripts / "audit-finding-ledger.py")
+        FL = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(FL)
+        with TempDir() as root:
+            projects = make_transcripts(root, "/m", "main", [r for _, r, _ in self.each()])
+            for name, rec, theirs in self.each():
+                self.assertEqual(FL.approved_in(projects, rec["uuid"]), theirs, name)
+
+    def test_an_approval_remembered_under_the_old_rule_is_looked_up_again(self):
+        """Until 2026-12 a tool's output could be remembered as an approval; what was remembered then is not believed."""
+        from loop import targets as TG
+        with TempDir() as root:
+            repo = make_repo(root, [({"drafts/DRAFT-v1.md": draft_md("T", "A.", ["B."])}, "v1", 1_789_000_000)])
+            tool = next(r for n, r, _ in self.each() if n == "a tool's output")
+            projects = make_transcripts(root, repo, "main", [tool])
+            ws = workspace(root, repo, "main", projects=projects)
+            old = Path(ws) / "cache" / "coverage" / "approvals.json"
+            old.parent.mkdir(parents=True, exist_ok=True)
+            old.write_text(json.dumps({tool["uuid"]: True}), encoding="utf-8")
+            self.assertFalse(TG._approval_in_transcripts(C.load(ws), tool["uuid"]))
+
+    def test_a_decision_typed_while_claude_worked_is_timed_by_its_message(self):
+        from loop import ringinputs as RI
+        with TempDir() as root:
+            repo = make_repo(root, [({"drafts/DRAFT-v1.md": draft_md("T", "A.", ["B."])}, "v1", 1_789_000_000)])
+            projects = make_transcripts(root, repo, "main", [r for _, r, _ in self.each()])
+            cfg = C.load(workspace(root, repo, "main", projects=projects))
+            by = {n: r["uuid"] for n, r, _ in self.each()}
+            got = RI.uuid_times(cfg, list(by.values()), None)
+            self.assertEqual(got, {by["typed"]: self.OLD, by["typed while Claude worked"]: self.OLD})
+
+
 if __name__ == "__main__":
     unittest.main()

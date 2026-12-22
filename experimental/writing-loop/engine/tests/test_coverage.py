@@ -860,7 +860,7 @@ class RealCheckTest(unittest.TestCase):
             repo, ws = setup(root, [({"sections/01_intro.tex": plain}, "v2", 1_700_000_100)])
             cfg = C.load(ws)
             make_transcripts(root, cfg["transcripts"]["cwd_prefix"], cfg["transcripts"]["git_branch"],
-                             [{"type": "user", "uuid": said, "timestamp": "2026-10-05T00:00:00Z",
+                             [{"type": "user", "uuid": said, "timestamp": "2026-10-05T00:00:00Z", "origin": {"kind": "human"},
                                "message": {"role": "user", "content": "读过了，这句可以"}}])
             for who, mine in (("作者 10-05 按默认（句子由 Claude 写，作者未逐句读）", False),
                               (f"作者 uuid {said}（按默认）", False),
@@ -1003,6 +1003,7 @@ class TargetTest(unittest.TestCase):
             cfg = C.load(ws)
             make_transcripts(root, cfg["transcripts"]["cwd_prefix"], cfg["transcripts"]["git_branch"],
                              [{"type": "user", "uuid": "abcdef12-0000-4000-8000-000000000001", "timestamp": "2026-09-22T00:00:00Z",
+                               "origin": {"kind": "human"},
                                "message": {"role": "user", "content": "卡片交给你收尾，桥梁那段照旧"}}])
             card = Path(root) / "card.md"
             card.write_text("# card\n作者授权定稿：uuid abcdef12-0000-4000-8000-000000000001\nM1\n", encoding="utf-8")
@@ -1092,7 +1093,7 @@ class RiskRegisterTest(unittest.TestCase):
     def on_record(self, root, cfg, uuid=UUID, kind="user"):
         from fixtures import make_transcripts
         make_transcripts(root, cfg["transcripts"]["cwd_prefix"], cfg["transcripts"]["git_branch"],
-                         [{"type": kind, "uuid": uuid, "timestamp": "2026-09-22T00:00:00Z",
+                         [{"type": kind, "uuid": uuid, "timestamp": "2026-09-22T00:00:00Z", "origin": {"kind": "human"},
                            "message": {"role": kind, "content": "按默认做"}}])
 
     def test_open_items_lead_the_line_and_stay_out_of_the_check_counts(self):
@@ -1455,7 +1456,7 @@ class AcceptStaleTest(unittest.TestCase):
                     V.accept(cfg, ws, "probe", "理由", by="author", uuid=uid)
                 from fixtures import make_transcripts
                 make_transcripts(root, cfg["transcripts"]["cwd_prefix"], cfg["transcripts"]["git_branch"],
-                                 [{"type": "user", "uuid": uid, "timestamp": "2026-09-22T00:00:00Z",
+                                 [{"type": "user", "uuid": uid, "timestamp": "2026-09-22T00:00:00Z", "origin": {"kind": "human"},
                                    "message": {"role": "user", "content": "合成的一句：接受"}}])
                 acc = V.accept(cfg, ws, "probe", "理由", by="author", uuid=uid)
                 self.assertIn("作者接受", status(V.compute(cfg, ws))["detail"])

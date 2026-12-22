@@ -14,7 +14,8 @@ is on and whose manuscript checkout shares this repository's git common director
 the common directory, not the branch, is deliberate: a second writer works in its own worktree on its own branch
 (spec D4), and its commits must meet the same gate. When the index stages a change to such a workspace's draft, the
 newest proposal in the workspace's proposals/ must pass loop_hook.whole_paper_verdict against HEAD, exactly as the
-Claude-side gate asks. Any failure to check is a refusal that says so.
+Claude-side gate asks. Any failure to check is a refusal that says so, and that includes a registered workspace whose
+config.json does not load, unless it still names another repository or has the gate off.
 
 What it cannot see: a commit made with --no-verify skips every pre-commit hook, and a writer can always do that;
 this gate makes the check the default for every writer, not a lock. A draft changed without being committed is not
@@ -36,37 +37,64 @@ import loop_hook as LH  # noqa: E402
 MARKER = "# awt-whole-paper-precommit"
 
 
-def _git(cwd, *args):
-    r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
+#: What git sets for a hook it runs (all of it in a linked worktree). While they are set, `git -C <another repository>`
+#: still answers about this one.
+GIT_HERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX")
+
+
+def _git(cwd, *args, env=None):
+    r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, env=env)
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def common_dir(path):
-    """The repository's shared .git directory, the same for every worktree of it; None outside a repository."""
-    d = _git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+def common_dir(path, elsewhere=False):
+    """The repository's shared .git directory, the same for every worktree of it; None outside a repository. elsewhere:
+    path may be another repository than the one git runs this hook for."""
+    env = {k: v for k, v in os.environ.items() if k not in GIT_HERE} if elsewhere else None
+    d = _git(path, "rev-parse", "--path-format=absolute", "--git-common-dir", env=env)
     return os.path.realpath(d) if d else None
 
 
+def this_repository(top):
+    d = common_dir(top)
+    if not d:  # a git before 2.31 has no --path-format; no manuscript would match, and every commit would pass
+        raise RuntimeError("git rev-parse --git-common-dir 跑不出来，不知道这是哪个仓库")
+    return d
+
+
 def staged_draft(top, cfg):
-    """The draft files this commit changes, as staged in the index."""
-    out = _git(top, "diff", "--cached", "--name-only", "--no-renames") or ""
+    """The draft files this commit changes, as staged in the index. NUL-separated: git quotes a name that is not ASCII
+    otherwise, and a quoted name matches no draft."""
+    out = _git(top, "diff", "--cached", "--name-only", "--no-renames", "-z")
+    if out is None:
+        raise RuntimeError("git diff --cached 跑不出来，不知道这次提交改了什么")
     glob = cfg["draft"]["glob"]
-    return [rel for rel in out.splitlines() if rel and LH._is_draft(rel, glob)]
+    return [rel for rel in out.split("\0") if rel and LH._is_draft(rel, glob)]
 
 
 def applicable(top, regs):
     """The registered workspaces with the whole-paper gate on whose manuscript is this repository (any worktree)."""
-    mine = common_dir(top)
-    if not mine:
-        return []
+    mine = this_repository(top)
     found = []
     for ws, cfg in regs:
         if not LH.whole_paper_on(cfg):
             continue
         repo = cfg.get("repo")
-        if repo and os.path.isdir(os.path.expanduser(repo)) and common_dir(os.path.expanduser(repo)) == mine:
+        if repo and os.path.isdir(os.path.expanduser(repo)) and common_dir(os.path.expanduser(repo), elsewhere=True) == mine:
             found.append((ws, cfg))
     return found
+
+
+def unreadable(top, bad):
+    """The registry lines whose workspace does not load and may be this repository's with the gate on: whether this
+    commit had to be checked cannot be told, so it is not let through as if it had been."""
+    mine, out = this_repository(top), []
+    for line in bad:
+        repo, gate = LH.broken_config(line)
+        if gate is False or (repo and os.path.isdir(repo) and common_dir(repo, elsewhere=True) != mine):
+            continue
+        out.append(line)
+    return out
 
 
 def check(cwd):
@@ -74,9 +102,19 @@ def check(cwd):
     top = _git(cwd, "rev-parse", "--show-toplevel")
     if not top:
         return 0, ""
-    regs, bad = LH.registry(None)
+    reg = LH.C.registry_path()
+    if not reg.is_file():  # like a gate script that is gone (shim_text): said, and no commit is stopped
+        return 0, f"全文一致性门：登记表 {reg} 不在，这次提交没有核。"
     lines = []
-    for ws, cfg in applicable(top, regs):
+    try:
+        regs, bad = LH.registry(None)
+        for line in unreadable(top, bad):
+            lines.append(f"全文一致性门：登记的工作区 {line} 读不出（config.json 不在、不完整或版本不对），这次提交没有核。"
+                         f"修好它；要是这份稿件不用了，从登记表 {reg} 里删掉这一行。")
+        mine = applicable(top, regs)
+    except Exception as e:  # noqa: BLE001 -- a gate that did not run is not a pass
+        return 1, f"全文一致性门（pre-commit）自己坏了（{type(e).__name__}：{e}），这次提交没有核。"
+    for ws, cfg in mine:
         try:
             changed = staged_draft(top, cfg)
             if not changed:

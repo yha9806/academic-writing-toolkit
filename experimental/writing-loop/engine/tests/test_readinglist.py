@@ -140,6 +140,125 @@ class ReadingListTest(unittest.TestCase):
             git(repo, "commit", "-q", "-am", "v3")
             self.assertIn("待读单没跟上", " ".join(S.compute(cfg, ws)["blockers"]))
 
+    def test_the_same_landing_listed_again_keeps_the_list_and_every_verdict_on_it(self):
+        with TempDir() as root:
+            repo, ws, v1 = setup(root)
+            cfg = C.load(ws)
+            path, rows = RL.build(cfg, ws, since=v1)
+            fill(path, {"nightly": f"过 uuid {AUTHOR}"})
+            before = Path(path).read_text(encoding="utf-8")
+            again, _ = RL.build(cfg, ws)   # no --since: the same landing, not the stretch from it to itself
+            self.assertEqual(again, path)
+            self.assertEqual(Path(path).read_text(encoding="utf-8"), before)
+            # a sentence carried from the list before, and passed on this one, stays on this one
+            d = Path(repo) / DRAFT
+            d.write_text(d.read_text(encoding="utf-8").replace("A dry night costs a harvest.",
+                                                               "One dry night costs a harvest."), encoding="utf-8")
+            git(repo, "commit", "-q", "-am", "v3")
+            path3, _ = RL.build(cfg, ws)
+            fill(path3, {"other counties": f"过 uuid {AUTHOR}"})
+            before = Path(path3).read_text(encoding="utf-8")
+            RL.build(cfg, ws)
+            self.assertEqual(Path(path3).read_text(encoding="utf-8"), before)
+            # an earlier starting point adds what it brings and renumbers nothing the author may have answered
+            ids = {r["text"]: (r["id"], r["cell"]) for r in RL.read(path3)[1]}
+            RL.build(cfg, ws, since=v1)
+            wider = {r["text"]: (r["id"], r["cell"]) for r in RL.read(path3)[1]}
+            self.assertEqual({k: wider.get(k) for k in ids}, ids)
+            self.assertIn("We logged every pump nightly for two seasons.", wider)
+            self.assertEqual(len({i for i, _ in wider.values()}), len(wider), "no number is used twice")
+
+    def test_a_list_an_earlier_version_emptied_is_made_again_from_the_list_before_it(self):
+        """The old rerun wrote the list over with nothing and `from` equal to `to`; that is no starting point."""
+        with TempDir() as root:
+            repo, ws, v1 = setup(root)
+            cfg = C.load(ws)
+            head = git(repo, "rev-parse", "HEAD")
+            d = Path(ws) / "model" / "reading"
+            RL.write(d / f"{v1[:7]}.tsv", {"from": v1, "to": v1, "seed": 1}, [])
+            RL.write(d / f"{head[:7]}.tsv", {"from": head, "to": head, "seed": 1}, [])
+            _, rows = RL.build(cfg, ws)
+            self.assertEqual(len(rows), 2)
+
+    def test_the_three_sections_are_known_by_the_names_papers_give_them(self):
+        named = {0: ("Abstract", "ABSTRACT", "摘要", "摘　要", "中文摘要"),
+                 1: ("1 Introduction", "Introduction and motivation", "Introduction: wells that run dry", "I. Introduction",
+                     "1. INTRODUCTION", "一、引言", "第一章 绪论", "1 引言", "引言与动机", "一、问题的提出", "Background and introduction"),
+                 2: ("3 Conclusion", "Conclusions and future work", "Discussion and conclusion", "V. CONCLUSIONS",
+                     "Discussion \\& Conclusion", "Concluding remarks", "六、结论与展望", "第六章 总结与展望", "讨论与结论", "结语", "结束语", "研究结论")}
+        for want, headings in named.items():
+            for h in headings:
+                self.assertEqual(RL.section_of(h, RL.SECTIONS), want, h)
+        for h in ("2 Method", "Abstract interpretation of pump logs", "Related work", "Results", "4 Discussion", "研究方法", "讨论",
+                  "Inconclusive runs", "Reintroduction of the pumps", "文献综述"):
+            self.assertIsNone(RL.section_of(h, RL.SECTIONS), h)
+
+    def test_a_subsection_of_the_introduction_is_part_of_it(self):
+        v1 = ("\\begin{abstract}\nWells run dry.\n\\end{abstract}\n\\section{Introduction}\nFarmers rely on wells.\n"
+              "\\subsection{Contributions}\nWe log every pump.\n\\section{Method}\n\\subsection{Setting}\nWe read meters.\n"
+              "\\section{Conclusion}\nDepth predicts failure.\n\\end{document}\n")
+        v2 = (v1.replace("We log every pump.", "We log every pump in the county.").replace("We read meters.", "We read meters at dawn.")
+                .replace("Depth predicts failure.", "Depth predicts failure here."))
+        with TempDir() as root:
+            repo = make_repo(root, [({"main.tex": v1}, "v1", 1_700_000_000), ({"main.tex": v2}, "v2", 1_700_000_100)])
+            ws = workspace(root, repo, "main", glob=["main.tex"])
+            cfg = C.load(ws)
+            cfg["draft"]["format"] = "latex"
+            _, rows = RL.build(cfg, ws, since=git(repo, "rev-parse", "HEAD~1"))
+            self.assertEqual(sorted(r["text"] for r in rows), ["Depth predicts failure here.", "We log every pump in the county."],
+                             "the subsection of the introduction, not that of the method; no \\end{document}")
+
+    def test_a_section_nobody_recognised_is_said_and_no_section_at_all_is_an_error(self):
+        with TempDir() as root:
+            repo, ws, v1 = setup(root)
+            cfg = C.load(ws)
+            d = Path(repo) / DRAFT
+            text = d.read_text(encoding="utf-8")
+            d.write_text(text.replace("## 3 Conclusion", "## 3 What the wells say"), encoding="utf-8")
+            git(repo, "commit", "-q", "-am", "v3")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(cli.main(["reading-list", str(ws), "--since", v1]), 0)
+            self.assertIn("没认出结论", out.getvalue())
+            self.assertIn("待读单没认出结论", " ".join(S.compute(cfg, ws)["blockers"]))
+            cfg["reading"] = {"sections": ["^Abstract$", "Introduction", "What the wells say"]}
+            C.save(ws, cfg)
+            self.assertNotIn("没认出", " ".join(S.compute(C.load(ws), ws)["blockers"]))
+            d.write_text("# Draft\n\n## One\n\nWells.\n\n## Two\n\nPumps.\n", encoding="utf-8")
+            git(repo, "commit", "-q", "-am", "v4")
+            del cfg["reading"]
+            C.save(ws, cfg)
+            with self.assertRaisesRegex(ValueError, "一节也没认出"):
+                RL.build(C.load(ws), ws, since=v1)
+
+    def test_a_sentence_taken_out_is_listed_until_the_author_passes_it_or_it_is_back(self):
+        gone = "（删去）We logged every pump nightly for two seasons."
+        with TempDir() as root:
+            repo, ws, v1 = setup(root)
+            cfg = C.load(ws)
+            path, _ = RL.build(cfg, ws, since=v1)
+            fill(path, {"nightly": f"过 uuid {AUTHOR}", "other counties": f"过 uuid {AUTHOR}"})
+            d = Path(repo) / DRAFT
+            whole = d.read_text(encoding="utf-8")
+
+            def land(text, msg):
+                d.write_text(text, encoding="utf-8")
+                git(repo, "commit", "-q", "-am", msg)
+            land(whole.replace(" We logged every pump nightly for two seasons.", ""), "v3 cuts a sentence")
+            cfg["reading"] = {}
+            C.save(ws, cfg)
+            cfg = C.load(ws)
+            self.assertIn("改了 1 句", " ".join(S.compute(cfg, ws)["blockers"]), "a cut is a change to those sections")
+            _, rows = RL.build(cfg, ws)
+            self.assertEqual([r["text"] for r in rows], [gone])
+            land(d.read_text(encoding="utf-8").replace("A dry night costs a harvest.", "One dry night costs a harvest."), "v4")
+            path, rows = RL.build(cfg, ws)
+            self.assertEqual(sorted(r["text"] for r in rows), ["One dry night costs a harvest.", gone], "unread, so carried")
+            fill(path, {"One dry night": f"过 uuid {AUTHOR}"})
+            land(d.read_text(encoding="utf-8").replace("run dry in summer.", "run dry in summer. We logged every pump nightly for two seasons."), "v5")
+            _, rows = RL.build(cfg, ws)
+            self.assertEqual([r["text"] for r in rows], ["We logged every pump nightly for two seasons."], "it is back: read as a sentence")
+
     def test_the_command_writes_the_list_and_needs_a_starting_point_the_first_time(self):
         with TempDir() as root:
             repo, ws, v1 = setup(root)

@@ -184,15 +184,39 @@ def state_of(row, repo, seen):
     return "closed-as-limitation" if row["fix_kind"] == "limitation" else "closed"
 
 
+def author_line(line, uuid):
+    """Whether this transcript line is a message the author typed whose uuid begins with `uuid`. A tool's output, a
+    sub-agent's prompt, injected text and a compaction summary are `"type":"user"` records too, and are nobody's
+    approval. The writing loop's own rule (transcripts.author_record in its engine), copied because this script runs
+    where the engine is not installed; the engine's tests hold the two to the same cases."""
+    if f'"uuid":"{uuid}'.encode() not in line:
+        return False
+    try:
+        r = json.loads(line)
+    except ValueError:
+        return False
+    if not isinstance(r, dict) or not str(r.get("uuid") or "").startswith(uuid):
+        return False
+    if r.get("isSidechain") or r.get("isMeta") or r.get("isCompactSummary") or "toolUseResult" in r:
+        return False
+    if r.get("type") == "attachment":  # typed while the model was still working
+        a = r.get("attachment") or {}
+        return a.get("type") == "queued_command" and (a.get("origin") or {}).get("kind") == "human"
+    if r.get("type") != "user" or (r.get("origin") or {}).get("kind") != "human":
+        return False
+    text = (r.get("message") or {}).get("content")
+    if not isinstance(text, str):
+        text = "\n".join(b.get("text", "") for b in text or [] if isinstance(b, dict) and b.get("type") == "text")
+    return not text.lstrip().startswith("<bash-input>")  # a shell command they ran, not their words
+
+
 def approved_in(transcripts, uuid):
-    """Whether a user message with this uuid is in a session transcript under `transcripts` (the writing loop's own
-    rule for an author's approval: the line carries the uuid and is a user message)."""
-    needle = f'"uuid":"{uuid}'.encode()
+    """Whether a message the author typed with this uuid is in a session transcript under `transcripts`."""
     for f in sorted(Path(transcripts).rglob("*.jsonl")):
         try:
             with open(f, "rb") as fh:
                 for line in fh:
-                    if needle in line and b'"type":"user"' in line:
+                    if author_line(line, uuid):
                         return True
         except OSError:
             continue
