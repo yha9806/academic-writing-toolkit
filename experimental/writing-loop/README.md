@@ -77,7 +77,8 @@ names as `risks` (a path to a Markdown file). Each item is a level-two heading w
 - Every open item leads the per-turn line (`未决 N：…`), before any check result, and `coverage.pending(summary)`
   returns them as rows for the notch. They are not check statuses and are not counted as checks to run.
 - An item is decided only by `状态：已决 <YYYY-MM-DD> <decision> — 作者 uuid <uuid>`, where the uuid is the author's
-  message in this workspace's transcripts. A uuid that is not on record, or a message that is not the author's,
+  message in this workspace's transcripts. A uuid that is not on record, or a message that is not the author's
+  (a tool's output, a sub-agent's prompt, a compaction summary: only a record the author typed counts, `transcripts.author_record`),
   decides nothing. A register kept under the workspace's `human/` folder is the author's own and needs no uuid.
 - A `规模` line whose own number is below its comparators is said on every turn, decided or not: a decision does
   not change the numbers. With two or more comparators "below" means below their median, and the line says where
@@ -231,9 +232,15 @@ tools over weeks and nothing ran to notice).
 
 `bin/loop reading-list <workspace> [--since <commit>]` writes `model/reading/<head7>.tsv`: the sentences that changed in
 the abstract, the introduction and the conclusion since the last landing, shuffled with a recorded seed, and one column
-for 过 or 不过. A verdict counts only with the author's message on it (`过 uuid <id>`, found in the transcripts). While a
-sentence on the newest list is unread or 不过, `loop state` is not ready; with `"reading": {}` in the config a list not
-made, or fallen behind those three sections, also blocks. The list is not sent to the author on its own.
+for 过 or 不过. A sentence taken out with none written in its place is listed as `（删去）<the sentence>`. A verdict counts
+only with the author's message on it (`过 uuid <id>`, found in the transcripts). The same landing listed again keeps every
+row, its number and what was written in it. While a sentence on the newest list is unread or 不过, `loop state` is not
+ready; with `"reading": {}` in the config a list not made, or fallen behind those three sections, also blocks. The list is
+not sent to the author on its own.
+
+The three sections are known by their usual headings (`Introduction and motivation`, `V. Conclusions`, `一、引言`, `总结与展望`);
+in LaTeX a subsection belongs to its section. One that no heading was known as is named by the command and keeps the paper
+from ready, and a draft with none of the three is an error: `"reading": {"sections": [<regex>, …]}` names the paper's own.
 
 ## Tests
 

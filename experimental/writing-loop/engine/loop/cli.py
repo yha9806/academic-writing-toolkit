@@ -613,7 +613,12 @@ def cmd_reading_list(a):
     except ValueError as e:
         print(f"reading-list：{e}", file=sys.stderr)
         return 2
-    print(f"reading-list：{len(rows)} 句（摘要、引言、结论里改过的，和上一张单上还没读过、仍在稿子里的），写在 {path}")
+    cut = sum(1 for r in rows if r["text"].startswith(RL.GONE))
+    print(f"reading-list：{len(rows)} 句（摘要、引言、结论里改过的，{f'其中删去的 {cut} 句，' if cut else ''}"
+          f"和上一张单上还没读过、仍在稿子里的），写在 {path}")
+    lost = RL.unknown_sections(cfg, RL.read(path)[0]["to"])
+    if lost:
+        print(f"没认出{'、'.join(lost)}：那一节改了什么不在单上。在 config.json 的 reading.sections 里写上它标题的正则。")
     print("不单独发给作者：作者要每周一页时并进去。作者的过 / 不过要带那条消息：过 uuid <id>。")
     return 0
 

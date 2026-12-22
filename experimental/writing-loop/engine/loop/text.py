@@ -46,21 +46,26 @@ def markdown_sections(md):
 
 _LIST_MARK = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
 _TEX_COMMENT = re.compile(r"(?<!\\)%.*$", re.M)
-_TEX_HEADING = re.compile(r"^\s*\\(?:sub){0,2}section\*?\{((?:[^{}]|\{[^{}]*\})*)\}(?:\\label\{[^}]*\})?[ \t]*$", re.M)
+_TEX_HEADING = re.compile(r"^\s*\\((?:sub){0,2})section\*?\{((?:[^{}]|\{[^{}]*\})*)\}(?:\\label\{[^}]*\})?[ \t]*$", re.M)
 _TEX_ABSTRACT = re.compile(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", re.S)
 
 
-def latex_sections(tex):
-    """Return [(heading_text, body)]: the abstract environment as "Abstract", then every
-    \\section / \\subsection / \\subsubsection up to the next heading. Comments are dropped (an escaped \\% is text)."""
+def latex_outline(tex):
+    """Return [(level, heading_text, body)]: the abstract environment as "Abstract", then every \\section (level 0) /
+    \\subsection (1) / \\subsubsection (2) up to the next heading. Comments are dropped (an escaped \\% is text)."""
     tex = _TEX_COMMENT.sub("", tex)
-    out = [("Abstract", m.group(1).strip("\n")) for m in _TEX_ABSTRACT.finditer(tex)]
+    out = [(0, "Abstract", m.group(1).strip("\n")) for m in _TEX_ABSTRACT.finditer(tex)]
     body_tex = _TEX_ABSTRACT.sub("", tex)
     matches = list(_TEX_HEADING.finditer(body_tex))
     for k, m in enumerate(matches):
         end = matches[k + 1].start() if k + 1 < len(matches) else len(body_tex)
-        out.append((m.group(1).strip(), body_tex[m.end():end].strip("\n")))
+        out.append((len(m.group(1)) // 3, m.group(2).strip(), body_tex[m.end():end].strip("\n")))
     return out
+
+
+def latex_sections(tex):
+    """latex_outline without the levels: [(heading_text, body)]."""
+    return [(heading, body) for _, heading, body in latex_outline(tex)]
 
 
 # Arguments that name things rather than say them: citation keys, labels, file paths. Their contents are not words.

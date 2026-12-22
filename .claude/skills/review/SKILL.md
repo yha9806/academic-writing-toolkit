@@ -261,8 +261,9 @@ or whether the recheck read the fixed lines.
 
 Before submission run it with `--strict --transcripts <session transcripts>`.
 A row still open then passes only when the author said to submit with it open:
-its note carries `作者点头：uuid <id>` and a user message with that uuid is in
-the transcripts. Every other open row is reported to the author by id, not
+its note carries `作者点头：uuid <id>` and a message the author typed with that
+uuid is in the transcripts (a tool's output has a uuid too, and is no
+approval). Every other open row is reported to the author by id, not
 summarised.
 
 ## Acting on findings

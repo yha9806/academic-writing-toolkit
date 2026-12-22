@@ -115,6 +115,28 @@ class RunningCopyTest(unittest.TestCase):
             problems, _ = RC.check(settings=t.settings(run), skills_dest=dest)
             self.assertEqual(problems, [], problems)
 
+    def test_a_script_main_has_and_the_install_lacks_is_reported(self):
+        """On 2026-12-20 a colleague installed an older branch over main's skills: two checks were gone, and every file still
+        there matched main."""
+        with TempDir() as root:
+            t = Toolkit(root)
+            commit(t.src, {".claude/skills/audit/scripts/audit-new.py": "print('new')\n",
+                           ".claude/skills/audit/SKILL.md": "audit\n", ".claude/skills/readers/SKILL.md": "readers\n",
+                           ".claude/skills/readers/scripts/tally.py": "print('tally')\n"}, "c5 a new check and a new skill")
+            git(t.src, "push", "-q", "origin", "main")
+            run = t.running("run", git(t.src, "rev-parse", "HEAD"))
+            dest = Path(root) / "skills"
+            (dest / "audit" / "scripts").mkdir(parents=True)
+            (dest / "audit" / "scripts" / "audit-x.py").write_text("print(3)\n", encoding="utf-8")   # main's
+            problems, facts = RC.check(settings=t.settings(run), skills_dest=dest)
+            self.assertEqual(len(problems), 1, (problems, facts))
+            self.assertIn("audit/scripts/audit-new.py", problems[0][1])
+            self.assertNotIn("audit-x.py", problems[0][1])
+            (dest / "audit" / "scripts" / "audit-new.py").write_text("print('new')\n", encoding="utf-8")
+            problems, facts = RC.check(settings=t.settings(run), skills_dest=dest)
+            self.assertEqual(problems, [], problems)
+            self.assertTrue(any("readers" in m for i, m in facts if "skill" in i), "a skill not installed at all is named")
+
     def test_no_hook_naming_a_copy_is_said_not_passed_silently(self):
         with TempDir() as root:
             p = Path(root) / "settings.json"

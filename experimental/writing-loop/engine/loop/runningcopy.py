@@ -147,11 +147,20 @@ def check_root(root, remote=REMOTE, branch=BRANCH):
 
 
 def check_skills(dest, root, main):
-    """Problems for installed skill scripts that differ from main's (scripts are copied byte for byte; SKILL.md is
-    rewritten by the installer and is not compared)."""
+    """Problems for installed skill scripts that differ from main's, and for scripts main has in an installed skill and
+    the install lacks (scripts are copied byte for byte; SKILL.md is rewritten by the installer and is not compared). A
+    skill of main's that is not installed at all is named, not a problem: whoever left it out may have meant to."""
     dest = Path(dest)
     if not dest.is_dir():
         return None, ("已安装的 skill", f"{dest} 不在，没有比")
+    tree = _git(root, "ls-tree", "-r", "-z", "--name-only", main, "--", ".claude/skills")
+    if tree is None:
+        return ("已安装的 skill", f"读不出 main {main[:7]} 上的 skill 清单（git ls-tree），没有比"), None
+    names = [n[len(".claude/skills/"):] for n in tree.split("\0") if n]
+    lacks = [n for n in names if re.fullmatch(r"[^/]+/scripts/[^/]+", n)
+             and (dest / n.split("/")[0]).is_dir() and not (dest / n).is_file()]
+    absent = sorted({n.split("/")[0] for n in names if n.endswith("/SKILL.md") and not (dest / n.split("/")[0]).is_dir()})
+    left_out = f"；没装的 skill：{', '.join(absent)}" if absent else ""
     differ, compared = [], 0
     for f in sorted(dest.glob("*/scripts/*")):
         if not f.is_file():
@@ -163,11 +172,13 @@ def check_skills(dest, root, main):
         compared += 1
         if f.read_bytes() != theirs.stdout:
             differ.append(rel)
-    if differ:
-        more = f" 等 {len(differ)} 个" if len(differ) > 3 else ""
-        return (("已安装的 skill", f"{dest} 里 {', '.join(differ[:3])}{more} 和 main {main[:7]} 不同：从 main 重装"
-                                     "（install-codex-skills.py --replace-existing）"), None)
-    return None, ("已安装的 skill", f"{dest} 里 {compared} 个脚本和 main {main[:7]} 一致")
+    if differ or lacks:
+        def some(rels):
+            return ", ".join(rels[:3]) + (f" 等 {len(rels)} 个" if len(rels) > 3 else "")
+        what = "；".join(x for x in (f"{some(differ)} 和 main {main[:7]} 不同" if differ else "",
+                                    f"缺 main {main[:7]} 上的 {some(lacks)}" if lacks else "") if x)
+        return ("已安装的 skill", f"{dest} 里 {what}：从 main 重装（install-codex-skills.py --replace-existing）{left_out}"), None
+    return None, ("已安装的 skill", f"{dest} 里 {compared} 个脚本和 main {main[:7]} 一致，没有缺的{left_out}")
 
 
 def check(settings=None, skills_dest=None, extra_roots=()):
