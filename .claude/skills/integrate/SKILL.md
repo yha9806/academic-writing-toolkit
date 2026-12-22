@@ -33,6 +33,14 @@ This skill activates on: `integrate`, `weave in`, `add to thesis`, `/integrate`.
    Proceed? (yes / edit plan / cancel)
    ```
 
+   Below the table, the plan carries the 全文一致性 · Whole-paper consistency
+   section of `references/whole-paper-section.md`: an insertion is judged
+   against the whole manuscript (text, supplement, experiments, results and
+   data), not against the paragraph it lands in. Run `/audit` W on the plan
+   (`audit-whole-paper.py --proposal <plan.md> --manuscript chapters`) and
+   show the plan only when it exits 0, or with each finding it still reports
+   and why.
+
 4. **Wait for user approval.** The user may:
    - Say "yes" or "proceed" to execute the plan as shown.
    - Say "edit plan" and specify changes (remove a row, change a section, etc.).
@@ -74,3 +82,4 @@ This skill activates on: `integrate`, `weave in`, `add to thesis`, `/integrate`.
 5. **No emoji** in output or inserted text.
 6. **British English** for all inserted text (e.g., "colour" not "color", "analyse" not "analyze").
 7. **One notes file at a time** unless the user explicitly requests batch integration.
+8. **The whole paper, not the insertion point.** No plan without its whole-paper consistency section (step 3). A row marked must-change becomes a row of the plan, not a later round.

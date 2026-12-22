@@ -47,7 +47,7 @@ A workspace that is not listed there gets nothing from the hooks: the author's w
 
 - **UserPromptSubmit**: in a session on a registered manuscript (cwd under the configured prefix, on the configured branch), the prompt is appended verbatim to `human/comments.jsonl`, and Claude is asked to end manuscript replies with a short explanation block (`〔循环〕` … `〔/循环〕`: what it read the message as, which sentences it changed, on what basis). The block is parsed from the transcript into `index/explanations.json`, next to the verbatim message. It is what Claude says, not a record of what happened.
 - **A session named by id** (`"transcripts": {"sessions": [{"id": "<session id>", "note": "<why it is this paper's>"}]}`) is a manuscript session wherever it runs, for example one that edits the draft by absolute path from another checkout and branch. Its prompts are recorded and get the block, its draft writes (counted against the manuscript's checkout, not the one it runs in) and its stops start an update, and transcript reading, `loop doctor` (which fails on an id with no transcript file), approvals and the to-do ring count it too: one list, read through `config.session_ids`. A neighbour in the same directory is not taken in. `history_sessions` stays read-only history that only the hook reads.
-- **PreToolUse**: a model write into any registered workspace's `human/` is refused and recorded (the author's words are written by hooks or an interface, never by the model).
+- **PreToolUse**: a model write into any registered workspace's `human/` is refused and recorded (the author's words are written by hooks or an interface, never by the model). With `"gates": {"whole_paper": true}` in the workspace's `config.json`, an edit to the draft (an editor tool; a shell command that plainly writes a draft file, by a redirection or `tee`, `sed -i`, a copy or move onto it, or `git checkout` of it, while copying it out, diffing it and scripts that read it pass; or a `git commit` while the draft has changes) is refused until the newest `.md` in the workspace's `proposals/` passes `audit-whole-paper.py` against the draft as committed at HEAD, with its Read at naming HEAD and the result and data files it names present in the manuscript's repository: each round of edits starts from a reading of the whole paper (text, supplement, experiments, results, data), not of the passage (`references/whole-paper-section.md`). The intent card's experiment-roles table and research-questions section, when it has them, set which experiments and questions the proposal must quote. `{"whole_paper": {"also": ["<supplement.tex>"], "proposals": "<dir>", "bib": "<refs.bib>"}}` adds files the paper is made of besides the draft (read at HEAD with it), moves the proposals, and checks a positioning change's precedent against the bibliography; an `also` entry written `<commit>:<path>` is read from that commit. `"gate_only": true` registers a manuscript for the gate alone: its sessions get no recorded prompts, reminders, updates or producer, only the gate. To switch the gate off, set `"whole_paper": false` (or delete the workspace's registry line). A draft changed in the working tree some other way (a script) blocks the Stop once, as the rewrite gate does. Refused calls are recorded as `whole_paper_denied`.
 - **PostToolUse**, **Stop**: a write to the draft or the ledger, a git command, or the end of a turn starts `loop update` detached. Overlapping requests are merged.
 - **StopFailure**: fired instead of Stop when an API error ended the turn (its output is ignored). The update it starts records the turn as ended but unfinished, so the notch stops showing it as running and does not show a landing card. A Stop the rewrite gate blocks is recorded as `stop:blocked`, which does not end the turn.
 
@@ -77,7 +77,8 @@ names as `risks` (a path to a Markdown file). Each item is a level-two heading w
 - Every open item leads the per-turn line (`未决 N：…`), before any check result, and `coverage.pending(summary)`
   returns them as rows for the notch. They are not check statuses and are not counted as checks to run.
 - An item is decided only by `状态：已决 <YYYY-MM-DD> <decision> — 作者 uuid <uuid>`, where the uuid is the author's
-  message in this workspace's transcripts. A uuid that is not on record, or a message that is not the author's,
+  message in this workspace's transcripts. A uuid that is not on record, or a message that is not the author's
+  (a tool's output, a sub-agent's prompt, a compaction summary: only a record the author typed counts, `transcripts.author_record`),
   decides nothing. A register kept under the workspace's `human/` folder is the author's own and needs no uuid.
 - A `规模` line whose own number is below its comparators is said on every turn, decided or not: a decision does
   not change the numbers. With two or more comparators "below" means below their median, and the line says where
@@ -179,6 +180,10 @@ What the loop does about it:
   deleting is no longer the one move no check sees (#78). Reader panels get a blank reader that only copies the first
   paragraph, as the baseline a result has to beat (#78). The claims ledger can require a wording in named places and
   name the sentences that carry each claim (#80).
+- Answering review comments one sentence at a time can pass every sentence check while the paper drifts: on one
+  manuscript a few such rounds grew the opening by ten lines and dropped the third of three research questions. With
+  `gates.whole_paper` on, no edit to the draft is accepted until a proposal quotes every place of the paper and every
+  experiment and research question as committed, and says what the change does to each.
 - Not built: keeping the evaluator out of the writer's context. Pan et al. report that the effect was weaker with
   GPT-3.5 when the author and the judge did not see the same context. Also not built: hiding thresholds from the writer
   and giving it only the question each check stands for.
@@ -212,11 +217,30 @@ Once registered, the hooks start one resident `loop lintel` per workspace (a pid
 | state | right wing | how it reaches you |
 |---|---|---|
 | the engine failed | 跑挂了 | anomaly, red; `tool-broken` event |
+| the branch has commits the loop has not seen, a gate did not check, or the reader panel is stale | 过期 | anomaly, orange, so a resting producer leaves it up; `tool-broken` event (lintel registers no other alerting type for this producer); the line left for wishing-willow starts with `过期：` |
 | the latest change set has no traceable author message | 改动无出处 | Time Sensitive: `drift` event (registered with `attention`), the short card pops for six seconds |
 | the latest change set traces to your message | the ≤6-character reason Claude wrote in its explanation block (`标签：`), else `改了 N 句`; the small number is the sentence count | Active: `changed` event, no popup |
 | no change set yet | 还没有改动 | idle |
 
 The popup is three lines (你说 / 改了 / 读成); the expanded card is your words, Claude's reading, and the rows two lines each; the panel lists every change set newest first, with the badge `△` on the ones that trace to nothing. Missing-evidence ledger entries and refused writes into `human/` are Passive: they never reach the wings, only the panel's note and its stats, and their events carry no `attention`. Seen means gone (`labelUntilSeen`, `pillUntilSeen`).
+
+A prompt in any Claude session, at most every half hour, also looks at every registered workspace: one whose branch has
+moved past the loop's index, with no producer alive, gets a one-shot card (one manuscript took a dozen commits from other
+tools over weeks and nothing ran to notice).
+
+## The author's reading list
+
+`bin/loop reading-list <workspace> [--since <commit>]` writes `model/reading/<head7>.tsv`: the sentences that changed in
+the abstract, the introduction and the conclusion since the last landing, shuffled with a recorded seed, and one column
+for 过 or 不过. A sentence taken out with none written in its place is listed as `（删去）<the sentence>`. A verdict counts
+only with the author's message on it (`过 uuid <id>`, found in the transcripts). The same landing listed again keeps every
+row, its number and what was written in it. While a sentence on the newest list is unread or 不过, `loop state` is not
+ready; with `"reading": {}` in the config a list not made, or fallen behind those three sections, also blocks. The list is
+not sent to the author on its own.
+
+The three sections are known by their usual headings (`Introduction and motivation`, `V. Conclusions`, `一、引言`, `总结与展望`);
+in LaTeX a subsection belongs to its section. One that no heading was known as is named by the command and keeps the paper
+from ready, and a draft with none of the three is an error: `"reading": {"sections": [<regex>, …]}` names the paper's own.
 
 ## Tests
 

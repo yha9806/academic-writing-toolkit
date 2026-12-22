@@ -87,6 +87,15 @@ Read in the originals when this section was written (2026-09-28):
 - Lingard, "Writing for the reader: Using reader expectation principles to maximize clarity", Perspectives on Medical
   Education 11(4):228–231 (2022), doi:10.1007/s40037-022-00708-w
 
+## 研究问题 · Research questions
+
+The questions the paper asks, one per item, in the author's words. The whole-paper check
+(`references/whole-paper-section.md`) asks every proposal for a `question:<name>` row quoting where the paper states
+each one, so a question that a few rounds of edits dropped is seen at the next proposal. Name the rows as the items
+are named (RQ1, RQ2 ...).
+
+1. RQ1: …
+
 ## 实验角色 · Experiment roles
 
 Each experiment or section has one role:

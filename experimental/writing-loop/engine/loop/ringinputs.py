@@ -67,19 +67,15 @@ def uuid_times(cfg, uuids, cache):
     files = _transcript_files(cfg)
     size = sum(os.path.getsize(f) for f in files if os.path.isfile(f))
     want = [u for u in want if misses.get(u) != size]
+    from . import transcripts as T
     needles = {f'"uuid":"{u}"'.encode(): u for u in want}
     for f in files if needles else ():
         try:
             with open(f, "rb") as fh:
                 for line in fh:
-                    if b'"type":"user"' not in line:
-                        continue
                     for n, u in list(needles.items()):
                         if n in line:
-                            try:
-                                ts = json.loads(line).get("timestamp")
-                            except ValueError:
-                                ts = None
+                            ts = (T.author_record(line, u) or {}).get("timestamp")
                             if ts:
                                 times[u] = ts
                                 del needles[n]

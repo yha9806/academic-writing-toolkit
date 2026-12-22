@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/test.sh — runs the regression test suite (275 automated tests, labelled T2-T293: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251, T253 and T274 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma + T275 a bare % in a pairs cell is a percent sign + T276-T279 links by type, the stretch without one and forbidden constructions + T280 the blind read + T281-T282 clauses that are not clauses and links the venue uses + T283 a reference heading near the top + T284-T286 terminology against the venue + T287-T288 wh-clauses, sentence by sentence and per document + T289-T290 new prose as a block and sentences cut short + T291-T293 placeholder commands left out of LaTeX prose) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
+# scripts/test.sh — runs the regression test suite (290 automated tests, labelled T2-T308: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251, T253 and T274 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma + T275 a bare % in a pairs cell is a percent sign + T276-T279 the finding ledger closes each review finding + T280 a proposal is judged against the whole paper + T281-T282 a finding closed by a limitation is counted apart, and an open one needs the author before submission + T283 the whole-paper gate reads the finding ledger + T284-T290 Chinese input to the sentence audits + T291-T294 links by type, the stretch without one and forbidden constructions + T295 the blind read + T296-T297 clauses that are not clauses and links the venue uses + T298 a reference heading near the top + T299-T301 terminology against the venue + T302-T303 wh-clauses, sentence by sentence and per document + T304-T305 new prose as a block and sentences cut short + T306-T308 placeholder commands left out of LaTeX prose) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
 # Self-contained; saves and restores any state it mutates.
 # Exit 0 if all tests pass, 1 if any fail. CI-suitable.
 # Note: pipefail is intentionally NOT enabled. Several tests assert that a
@@ -3930,6 +3930,390 @@ assert 'comma' not in s['flags'], s['flags']
 "
 }
 
+# --- T276-T279: the finding ledger -------------------------------------------
+# Simulated reviews found problems that were then not fixed before submission:
+# a finding was read, agreed with, and left in a report nobody went back to.
+# The ledger gives each finding one row, from the reviewer who raised it to the
+# commit that fixed it and a different reviewer who read the fixed version.
+finding_ledger_fixture() {
+    # $1 = dir. A git repo with a fix commit and a later commit a recheck read,
+    # and a ledger with one closed row and one rejected row. Prints nothing.
+    local d="$1" fix later
+    git -C "$d" init -q || return 1
+    git -C "$d" config user.email t@example.invalid
+    git -C "$d" config user.name t
+    printf 'first\n' > "$d/ms.md"; git -C "$d" add ms.md; git -C "$d" commit -qm base
+    printf 'fixed\n' > "$d/ms.md"; git -C "$d" commit -qam fix
+    fix=$(git -C "$d" rev-parse HEAD)
+    printf 'fixed and more\n' > "$d/ms.md"; git -C "$d" commit -qam later
+    later=$(git -C "$d" rev-parse HEAD)
+    {
+        printf 'id\tmode\traised_by\tlocation\tfinding\tchecked\tfix\trecheck_by\trecheck_at\trecheck_result\tnote\tasks\tfix_kind\tfixed_at\n'
+        printf 'F1\tcleanroom\tr1/R2\tms.md:1\tThe rule is loosened between two sections.\ttrue\t%s\tr2/R3\t%s\tfixed\t-\tcorrect\ttext\tms.md:1\n' "$fix" "$later"
+        printf 'F2\tcross\tpeer-a\tms.md:1\tThe date is a day late.\tfalse\t-\t-\t-\t-\tThe record has it a day early; the reviewer reversed it.\tcorrect\t-\t-\n'
+    } > "$d/ledger.tsv"
+}
+
+test_T276() {
+    # A ledger whose rows are all closed passes. Then one row that a reviewer
+    # raised and the author agreed with, with no fix, is planted: the check has
+    # to go red and name it. A ledger check that stays green here is the thing
+    # this exists to replace.
+    local tmp out status
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    [ "$status" = "0" ] || { rm -rf "$tmp"; echo "closed ledger: expected exit 0, got $status: $out"; return 1; }
+    printf 'F3\tcleanroom\tr1/R1\tms.md:1\tThe blinding sentence was changed.\ttrue\t-\t-\t-\t-\t-\tclarify\t-\t-\n' >> "$tmp/ledger.tsv"
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    rm -rf "$tmp"
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+st={r['id']: r['state'] for r in d['rows']}
+assert st == {'F1': 'closed', 'F2': 'closed-rejected', 'F3': 'open-no-fix'}, st
+assert d['open'] == ['F3'], d['open']
+" || return 1
+    [ "$status" = "1" ] || { echo "planted open row: expected exit 1, got $status"; return 1; }
+}
+
+test_T277() {
+    # Closing needs a different reviewer who read a version that contains the
+    # fix. A recheck by the reviewer who raised it, or of a packet built before
+    # the fix commit, closes nothing.
+    local tmp out status base
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    base=$(git -C "$tmp" rev-list --max-parents=0 HEAD)
+    python3 - "$tmp/ledger.tsv" "$base" <<'PY'
+import sys
+p, base = sys.argv[1], sys.argv[2]
+lines = open(p).read().splitlines()
+f1 = lines[1].split("\t")
+same = list(f1); same[0] = "F4"; same[7] = same[2]                 # rechecked by the reviewer who raised it
+early = list(f1); early[0] = "F5"; early[8] = base                  # rechecked on a version before the fix
+open(p, "w").write("\n".join(lines + ["\t".join(same), "\t".join(early)]) + "\n")
+PY
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    rm -rf "$tmp"
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+st={r['id']: r['state'] for r in d['rows']}
+assert st['F1'] == 'closed', st
+assert st['F4'] == 'recheck-by-same-reviewer', st
+assert st['F5'] == 'recheck-before-fix', st
+assert set(d['open']) == {'F4', 'F5'}, d['open']
+" || return 1
+    [ "$status" = "1" ] || { echo "expected exit 1, got $status"; return 1; }
+}
+
+test_T278() {
+    # A fix commit that is not in the repository, a rejection with no reason,
+    # a finding nobody has checked against the original, and a recheck that
+    # found it not fixed: each stays open.
+    local tmp out status fix later
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    fix=$(git -C "$tmp" rev-parse HEAD~1); later=$(git -C "$tmp" rev-parse HEAD)
+    {
+        printf 'F6\tcleanroom\tr1/R1\tms.md:1\tA number does not add up.\ttrue\t0123456789abcdef0123456789abcdef01234567\tr2/R2\t%s\tfixed\t-\tcorrect\ttext\tms.md:1\n' "$later"
+        printf 'F7\tcleanroom\tr1/R4\tms.md:1\tThe table is mislabelled.\tfalse\t-\t-\t-\t-\t-\tcorrect\t-\t-\n'
+        printf 'F8\tcross\tpeer-b\tms.md:1\tThe protocol disagrees with the design.\tunchecked\t-\t-\t-\t-\t-\tnarrow\t-\t-\n'
+        printf 'F9\tcleanroom\tr1/R3\tms.md:1\tThe interval is reported against the rule.\ttrue\t%s\tr2/R1\t%s\tnot-fixed\t-\tcorrect\ttext\tms.md:1\n' "$fix" "$later"
+    } >> "$tmp/ledger.tsv"
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    rm -rf "$tmp"
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+st={r['id']: r['state'] for r in d['rows']}
+assert st['F6'] == 'fix-commit-missing', st
+assert st['F7'] == 'rejected-without-reason', st
+assert st['F8'] == 'open-unchecked', st
+assert st['F9'] == 'open-recheck-failed', st
+assert set(d['open']) == {'F6', 'F7', 'F8', 'F9'}, d['open']
+" || return 1
+    [ "$status" = "1" ] || { echo "expected exit 1, got $status"; return 1; }
+}
+
+test_T279() {
+    # Clean-room and cross-review findings carry different weight and are
+    # counted apart; a mode that is neither is an error. A ledger with no rows
+    # says nothing was logged and exits 2, not 0.
+    local tmp out status
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+assert d['by_mode'] == {'cleanroom': {'rows': 1, 'open': 0}, 'cross': {'rows': 1, 'open': 0}}, d['by_mode']
+" || { rm -rf "$tmp"; return 1; }
+    printf 'F10\tagy-chat\tpeer-c\tms.md:1\tSomething.\tunchecked\t-\t-\t-\t-\t-\tcorrect\t-\t-\n' >> "$tmp/ledger.tsv"
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+st={r['id']: r['state'] for r in d['rows']}
+assert st['F10'] == 'mode-unknown', st
+" || { rm -rf "$tmp"; return 1; }
+    [ "$status" = "1" ] || { rm -rf "$tmp"; echo "unknown mode: expected exit 1, got $status"; return 1; }
+    head -1 "$tmp/ledger.tsv" > "$tmp/empty.tsv"
+    python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/empty.tsv" --repo "$tmp" >/dev/null 2>&1
+    status=$?
+    rm -rf "$tmp"
+    [ "$status" = "2" ] || { echo "empty ledger: expected exit 2, got $status"; return 1; }
+}
+
+test_T281() {
+    # Closing a finding records three things: the fix, where the fixed text is
+    # (fixed_at, found in the version the recheck read), and a different
+    # reviewer's recheck. A finding answered by stating a limitation is closed
+    # too, but counted apart, so "all closed" cannot hide how many were closed
+    # by conceding them. What the finding asks (asks) must be a known word.
+    local tmp out status
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    python3 - "$tmp/ledger.tsv" <<'PY'
+import sys
+p = sys.argv[1]
+lines = open(p).read().splitlines()
+f1 = lines[1].split("\t")
+lim = list(f1); lim[0] = "F11"; lim[12] = "limitation"                 # closed by stating a limitation
+noplace = list(f1); noplace[0] = "F12"; noplace[13] = "-"             # no place for the fixed text
+gone = list(f1); gone[0] = "F13"; gone[13] = "ms.md:40"               # a line the rechecked version does not have
+nofile = list(f1); nofile[0] = "F14"; nofile[13] = "other.md:1"       # a file the rechecked version does not have
+asks = list(f1); asks[0] = "F15"; asks[11] = "tighten"                 # not a word of the asks vocabulary
+kind = list(f1); kind[0] = "F16"; kind[12] = "rewrite"                 # not a word of the fix_kind vocabulary
+open(p, "w").write("\n".join(lines + ["\t".join(r) for r in (lim, noplace, gone, nofile, asks, kind)]) + "\n")
+PY
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --json 2>&1)
+    status=$?
+    rm -rf "$tmp"
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+st={r['id']: r['state'] for r in d['rows']}
+assert st['F1'] == 'closed', st
+assert st['F11'] == 'closed-as-limitation', st
+assert st['F12'] == 'open-no-place', st
+assert st['F13'] == 'fixed-at-missing', st
+assert st['F14'] == 'fixed-at-missing', st
+assert st['F15'] == 'asks-unknown', st
+assert st['F16'] == 'fix-kind-unknown', st
+assert d['closed_as_limitation'] == ['F11'], d.get('closed_as_limitation')
+assert set(d['open']) == {'F12', 'F13', 'F14', 'F15', 'F16'}, d['open']
+" || { echo "$out" | head -30; return 1; }
+    [ "$status" = "1" ] || { echo "expected exit 1, got $status"; return 1; }
+}
+
+test_T282() {
+    # Before submission (--strict) a row still open passes only when the author
+    # said so: its note carries 作者点头：uuid <id> and that message is in the
+    # session transcripts. Without --strict the same row stays open. A uuid not
+    # on record, one that is a tool's output, or no transcripts to look in, is
+    # not an approval.
+    local tmp out status
+    tmp=$(mktemp -d) || return 1
+    finding_ledger_fixture "$tmp" || { rm -rf "$tmp"; return 1; }
+    mkdir -p "$tmp/tx/proj"
+    printf '{"type":"user","uuid":"5f0c2a1e-9b7d-4c3e-8a21-6d4f0e9b1c77","origin":{"kind":"human"},"message":{"role":"user","content":"F17 留着，投"}}\n' > "$tmp/tx/proj/s1.jsonl"
+    # a tool's output is a "type":"user" record as well, and is nobody's approval
+    printf '{"type":"user","uuid":"7e1d3b2f-0000-4c3e-8a21-6d4f0e9b1c77","toolUseResult":{"stdout":"ok"},"message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}\n' >> "$tmp/tx/proj/s1.jsonl"
+    printf 'F17\tcleanroom\tr1/R5\tms.md:1\tThe sample is small.\ttrue\t-\t-\t-\t-\t作者点头：uuid 5f0c2a1e-9b7d-4c3e-8a21-6d4f0e9b1c77\tnarrow\t-\t-\n' >> "$tmp/ledger.tsv"
+    python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" >/dev/null 2>&1
+    status=$?
+    [ "$status" = "1" ] || { rm -rf "$tmp"; echo "not strict: an approved open row is still open, expected 1, got $status"; return 1; }
+    out=$(python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --strict --transcripts "$tmp/tx" --json 2>&1)
+    status=$?
+    [ "$status" = "0" ] || { rm -rf "$tmp"; echo "strict with the approval on record: expected 0, got $status: $out"; return 1; }
+    echo "$out" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+assert d['open'] == ['F17'], d['open']
+assert d['author_approved'] == ['F17'], d.get('author_approved')
+assert d['strict'] is True, d
+" || { rm -rf "$tmp"; return 1; }
+    sed -i.bak 's/5f0c2a1e-9b7d-4c3e-8a21-6d4f0e9b1c77\tnarrow/5f0c2a1e-0000-4c3e-8a21-6d4f0e9b1c77\tnarrow/' "$tmp/ledger.tsv"
+    python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --strict --transcripts "$tmp/tx" >/dev/null 2>&1
+    status=$?
+    [ "$status" = "1" ] || { rm -rf "$tmp"; echo "strict, uuid not on record: expected 1, got $status"; return 1; }
+    sed -i.bak 's/5f0c2a1e-0000-4c3e-8a21-6d4f0e9b1c77\tnarrow/7e1d3b2f-0000-4c3e-8a21-6d4f0e9b1c77\tnarrow/' "$tmp/ledger.tsv"
+    python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --strict --transcripts "$tmp/tx" >/dev/null 2>&1
+    status=$?
+    [ "$status" = "1" ] || { rm -rf "$tmp"; echo "strict, the uuid of a tool's output: expected 1, got $status"; return 1; }
+    python3 .claude/skills/review/scripts/audit-finding-ledger.py --ledger "$tmp/ledger.tsv" --repo "$tmp" --strict >/dev/null 2>&1
+    status=$?
+    rm -rf "$tmp"
+    [ "$status" = "2" ] || { echo "strict with no transcripts: expected 2, got $status"; return 1; }
+}
+
+test_T283() {
+    # The whole-paper gate reads the finding ledger. On 2026-11-17 a proposal declared it broadened one of a paper's
+    # findings while an open review finding asked to narrow the claims, and it passed the gate. With --ledger:
+    # a proposal says which findings it answers (回答的指认 · Answers); an open finding where the change lands
+    # (--changed) is either answered or said not to be, with a reason; a positioning change says its direction; a
+    # direction against an open finding is refused outright, wherever that finding sits; a closed finding asks nothing
+    # of later changes; and a proposal with no --ledger is read as before.
+    python3 - ".claude/skills/audit/scripts/audit-whole-paper.py" <<'PYEOF'
+import json, pathlib, subprocess, sys, tempfile, shutil
+S = sys.argv[1]
+d = pathlib.Path(tempfile.mkdtemp())
+def git(*a):
+    subprocess.run(["git", "-C", str(d), *a], check=True, capture_output=True)
+(d / "ms").mkdir()
+ms = r"""\title{Wells That Run Dry: A County Survey}
+\begin{abstract}
+We survey dry wells across one county and find that shallow wells failed on 12\% of nights.
+\end{abstract}
+\section{Introduction}
+Farmers in the county rely on shallow wells, and a dry night costs a harvest.
+\section{Related work}
+Earlier surveys counted wells but did not record which nights they failed \cite{smith2020}.
+\section{Method}
+We ask whether well depth predicts failure. We logged every pump nightly for two seasons.
+\section{Results}
+Shallow wells failed on 12\% of nights. Deep wells failed on 2\% of nights.
+\section{Conclusion}
+Depth predicts failure in this county. We did not test other counties.
+"""
+(d / "ms" / "main.tex").write_text(ms)
+(d / "ms" / "supp.tex").write_text("The survey log lists every pump by night.\n")
+(d / "refs.bib").write_text("@article{smith2020,\n title={Wells},\n}\n")
+(d / "results").mkdir(); (d / "data").mkdir()
+for f in ("results/shallow.json", "results/deep.json", "data/wells.csv"):
+    (d / f).write_text("x\n")
+git("init", "-q"); git("config", "user.email", "t@example.invalid"); git("config", "user.name", "t")
+git("add", "-A"); git("commit", "-qm", "base")
+(d / "ms" / "main.tex").write_text(ms.replace("two seasons.", "two full seasons."))
+git("commit", "-qam", "fix"); fix = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+git("commit", "-q", "--allow-empty", "-m", "later"); later = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+(d / "ms" / "main.tex").write_text(ms.replace("two seasons.", "two full seasons."))
+HEAD = "id\tmode\traised_by\tlocation\tfinding\tchecked\tfix\trecheck_by\trecheck_at\trecheck_result\tnote\tasks\tfix_kind\tfixed_at\n"
+def ledger(*rows):
+    (d / "ledger.tsv").write_text(HEAD + "".join("\t".join(r) + "\n" for r in rows))
+NARROW = ["F3", "cleanroom", "r4/R1", "ms/main.tex:14", "Depth is claimed to predict failure everywhere; narrow it to this county.",
+          "true", "-", "-", "-", "-", "-", "narrow", "-", "-"]
+CORRECT = ["F4", "cross", "peer-a", "main.tex:11", "The night counts are off by one.", "unchecked", "-", "-", "-", "-", "-",
+           "correct", "-", "-"]
+CLOSED_NARROW = ["F5", "cleanroom", "r1/R2", "main.tex:10", "Narrow the method claim.", "true", fix, "r2/R3", later, "fixed", "-",
+                 "narrow", "text", "ms/main.tex:10"]
+OTHER_FILE = ["F6", "cleanroom", "r1/R1", "ms/supp.tex:1", "The log is not described.", "unchecked", "-", "-", "-", "-", "-",
+              "add", "-", "-"]
+
+good = r"""# Proposal
+
+## 全文一致性 · Whole-paper consistency
+
+读的版本 · Read at: main.tex at commit abc1234
+改动位置 · Changes at: abstract (claim sentence)
+定位改动 · Positioning change: 是 / yes（收窄：只说这个县）
+方向 · Direction: narrow
+回答的指认 · Answers: F3
+读过的数据 · Data read: data/wells.csv, results/shallow.json
+
+### 对过的地方 · Checked against
+
+| 位置 · Place | 现在的原文 · Current text | 这处改动后 · After this change | 出处 · Source |
+|---|---|---|---|
+| title | "Wells That Run Dry: A County Survey" | consistent |
+| abstract | "shallow wells failed on 12\% of nights" | consistent |
+| intro-first | "Farmers in the county rely on shallow wells" | consistent |
+| related-work | "Earlier surveys counted wells but did not record which nights" | consistent |
+| method-question | "We ask whether well depth predicts failure." | consistent |
+| method-design | "We logged every pump nightly for two full seasons." | consistent |
+| result:Shallow wells | "Shallow wells failed on 12% of nights." | consistent | results/shallow.json |
+| result:Deep wells | "Deep wells failed on 2\% of nights." | consistent | results/deep.json |
+| conclusion-first | "Depth predicts failure in this county." | consistent |
+| conclusion-last | "We did not test other counties." | consistent |
+| supplement | "The survey log lists every pump" | consistent |
+
+### 对全文定位的影响 · Effect on positioning
+
+Before: depth predicts failure, said without a place. After: in this county only.
+
+### 要跟着改的 · Must change with it
+
+- 无 · none
+
+### 最接近的先例 · Closest precedent
+
+先例 · Precedent: \cite{smith2020}
+差别 · Difference: they counted wells; we record which nights each failed.
+"""
+broad = (good.replace("是 / yes（收窄：只说这个县）", "是 / yes（扩：从这个县扩到四个县）")
+             .replace("方向 · Direction: narrow", "方向 · Direction: broaden").replace("Answers: F3", "Answers: 无"))
+def run(text, *extra, use_ledger=True):
+    f = d / "p.md"; f.write_text(text)
+    args = ["--manuscript", str(d / "ms"), "--bib", str(d / "refs.bib"), "--root", str(d)]
+    if use_ledger:
+        args += ["--ledger", str(d / "ledger.tsv")]
+    r = subprocess.run([sys.executable, S, "--proposal", str(f), "--json", *args, *extra], capture_output=True, text=True)
+    try:
+        rep = json.loads(r.stdout)["proposals"][0]
+    except ValueError:
+        raise AssertionError((r.returncode, r.stdout[-400:], r.stderr[-800:]))
+    return r.returncode, [x["kind"] for x in rep["findings"]], rep
+
+ledger(NARROW, CLOSED_NARROW)
+code, kinds, rep = run(good, "--changed", "ms/main.tex")
+assert (code, kinds) == (0, []), (code, kinds, rep["findings"])
+# the case this was written for: an open finding asks to narrow, the proposal broadens
+code, kinds, rep = run(broad, "--changed", "ms/main.tex")
+assert code == 1 and "direction-against-finding" in kinds, (code, kinds)
+detail = next(x["detail"] for x in rep["findings"] if x["kind"] == "direction-against-finding")
+assert "F3" in detail and "F5" not in detail, detail   # F5 asked to narrow too, but it is closed
+# wherever the finding sits: the same refusal with no --changed at all
+code, kinds, _ = run(broad)
+assert "direction-against-finding" in kinds, kinds
+# a finding that asks to broaden is not in the way of narrowing
+ledger(NARROW[:11] + ["broaden", "-", "-"])
+code, kinds, _ = run(good.replace("Answers: F3", "Answers: 无"), "--changed", "ms/main.tex")
+assert "direction-against-finding" in kinds, kinds
+ledger(NARROW)
+# a positioning change says its direction; and the direction must agree with the positioning line's own words
+code, kinds, _ = run(good.replace("方向 · Direction: narrow\n", ""))
+assert kinds == ["direction-missing"], kinds
+code, kinds, _ = run(broad.replace("Direction: broaden", "Direction: neither"))
+assert "direction-inconsistent" in kinds, kinds
+code, kinds, _ = run(good.replace("（收窄：只说这个县）", "（不扩，只说这个县）"))
+assert kinds == [], kinds   # 不扩 is not a broadening
+# each open finding where the change lands is judged: answered, or not answered with a reason
+ledger(NARROW, CORRECT, OTHER_FILE)
+code, kinds, rep = run(good, "--changed", "ms/main.tex")
+assert kinds == ["finding-unjudged"], kinds
+assert "F4" in rep["findings"][0]["detail"] and "F6" not in rep["findings"][0]["detail"], rep["findings"]
+ok = good.replace("回答的指认 · Answers: F3\n", "回答的指认 · Answers: F3\n不回答的 · Not answered: F4：这次只改摘要，夜数在结果节，下一份提案改\n")
+code, kinds, _ = run(ok, "--changed", "ms/main.tex")
+assert (code, kinds) == (0, []), kinds
+code, kinds, _ = run(ok.replace("F4：这次只改摘要，夜数在结果节，下一份提案改", "F4"), "--changed", "ms/main.tex")
+assert kinds == ["not-answered-unexplained"], kinds
+# with no --changed the per-place judgement cannot be made, and the report says so
+r = subprocess.run([sys.executable, S, "--proposal", str(d / "p.md"), "--ledger", str(d / "ledger.tsv"), "--root", str(d)],
+                   capture_output=True, text=True)
+assert "not checked: which open findings sit where this change lands" in r.stdout, r.stdout[-600:]
+# a finding the proposal answers must be in the ledger; and with a ledger, Answers is required
+code, kinds, _ = run(good.replace("Answers: F3", "Answers: F3, F9"), "--changed", "ms/supp.tex")
+assert "answers-unknown" in kinds, kinds
+code, kinds, _ = run(good.replace("回答的指认 · Answers: F3\n", ""), "--changed", "ms/supp.tex")
+assert "answers-missing" in kinds, kinds
+# no ledger: read as before, the new lines are not required
+code, kinds, _ = run(good.replace("回答的指认 · Answers: F3\n", "").replace("方向 · Direction: narrow\n", ""), use_ledger=False)
+assert (code, kinds) == (0, []), kinds
+# a ledger the gate was told to read and cannot is nothing to examine, not a pass
+r = subprocess.run([sys.executable, S, "--proposal", str(d / "p.md"), "--ledger", str(d / "none.tsv"), "--root", str(d)],
+                   capture_output=True, text=True)
+assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+shutil.rmtree(d)
+PYEOF
+}
+
 test_T275() {
     # A pairs cell is one line of a TSV. A bare % in it was read as a LaTeX comment, so the rest of the cell was cut,
     # and a rewrite whose change came after a percentage reported "no sentence changed". In a cell a bare % is a
@@ -3979,8 +4363,193 @@ assert d['changed'] == 0, [(r['where'], r['new']) for r in d['sentences']]
 "
 }
 
-# --- T276-T280: links that carry logic and order, forbidden constructions, the blind read ----------------------
-test_T276() {
+# --- T284-T290: Chinese input to the sentence audits -------------------------------
+# Chinese prose has no spaces between words and ends its sentences with 。！？. Read as English, a Chinese sentence was
+# one "word", below the three-word floor, so the old side of a rewrite vanished and the rewrite was judged as an
+# addition (36 of 40 changed sentences on one real round), and ，、：；（）—— were not punctuation at all.
+test_T284() {
+    # A revision that adds a 由于 clause and two commas is a revision: longer by its characters, with the clause, the
+    # commas and the subordinate opener named. Lengths are in characters.
+    local tmp out code
+    tmp=$(mktemp -d) || return 1
+    printf 'id\told\tnew\n' > "$tmp/pairs.tsv"
+    printf 'a\t研究团队在三个村落记录了口述史。\t由于经费有限，研究团队在三个村落记录了口述史，并整理了全部录音。\n' >> "$tmp/pairs.tsv"
+    out=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/pairs.tsv" --json 2>/dev/null)
+    code=$?
+    rm -rf "$tmp"
+    [ "$code" -eq 1 ] || { echo "exit $code, expected 1 (flagged)"; return 1; }
+    printf '%s' "$out" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+r = d['sentences'][0]
+assert r['kind'] == 'revised', r['kind']
+assert (r['features_old']['words'], r['features_new']['words']) == (15, 29), (r['features_old'], r['features_new'])
+assert (r['features_old']['commas'], r['features_new']['commas']) == (0, 2), r['features_new']
+assert {'longer', 'comma', 'clause', 'opener'} <= set(r['flags']), r['flags']
+assert r['added']['clauses'] == ['由于'], r['added']
+assert d.get('language') == 'zh', d.get('language')
+"
+}
+
+test_T285() {
+    # A rewrite that only swaps one term for another is a revision with nothing flagged: one character longer is not
+    # longer, and no punctuation, clause or modifier was added.
+    local tmp out code
+    tmp=$(mktemp -d) || return 1
+    printf 'id\told\tnew\n' > "$tmp/pairs.tsv"
+    printf 'b\t该项目使用三维扫描记录了庙宇壁画的颜色。\t该项目使用多光谱成像记录了庙宇壁画的颜色。\n' >> "$tmp/pairs.tsv"
+    out=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/pairs.tsv" --json 2>/dev/null)
+    code=$?
+    rm -rf "$tmp"
+    [ "$code" -eq 0 ] || { echo "exit $code, expected 0 (nothing flagged)"; return 1; }
+    printf '%s' "$out" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+r = d['sentences'][0]
+assert r['kind'] == 'revised' and r['flags'] == [], (r['kind'], r['flags'])
+assert (r['features_old']['words'], r['features_new']['words']) == (19, 20), (r['features_old'], r['features_new'])
+"
+}
+
+test_T286() {
+    # An added sentence with a full-width colon and semicolon is flagged for both, and the report's limits line says
+    # what the Chinese reading measures, that its lists are word lists and that its thresholds are uncalibrated.
+    local tmp out code text
+    tmp=$(mktemp -d) || return 1
+    printf 'id\told\tnew\n' > "$tmp/pairs.tsv"
+    printf 'c\t\t调查覆盖两类遗产：一类是传统技艺；另一类是口头传统。\n' >> "$tmp/pairs.tsv"
+    out=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/pairs.tsv" --json 2>/dev/null)
+    code=$?
+    text=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/pairs.tsv" 2>/dev/null)
+    rm -rf "$tmp"
+    [ "$code" -eq 1 ] || { echo "exit $code, expected 1 (flagged)"; return 1; }
+    printf '%s' "$out" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+r = d['sentences'][0]
+assert r['kind'] == 'added', r['kind']
+assert (r['features_new']['colons'], r['features_new']['semicolons']) == (1, 1), r['features_new']
+assert {'colon', 'semicolon'} <= set(r['flags']), r['flags']
+assert 'Chinese input' in d['limits'] and 'uncalibrated' in d['limits'] and 'not by a word segmenter or a parser' in d['limits'], d['limits']
+" || return 1
+    grep -q "^Chinese input" <<<"$text" || { echo "the printed limits line does not name Chinese input"; return 1; }
+    grep -q "chars 50" <<<"$text" || { echo "the default ceiling is not given in characters"; return 1; }
+}
+
+test_T287() {
+    # A three-sentence paragraph whose middle sentence is split in two, read as a draft against its base: three
+    # sentences before, four after, and one change, a split of one old sentence into two pieces.
+    local tmp out code
+    tmp=$(mktemp -d) || return 1
+    mkdir -p "$tmp/base" "$tmp/cur"
+    printf '研究团队在三个村落记录了口述史。访谈对象包括手艺人、学徒和地方文化干部，访谈在2023年夏季完成并全部转写。所有录音都存入了县档案馆。\n' > "$tmp/base/ch.md"
+    printf '研究团队在三个村落记录了口述史。访谈对象包括手艺人、学徒和地方文化干部。访谈在2023年夏季完成并全部转写。所有录音都存入了县档案馆。\n' > "$tmp/cur/ch.md"
+    out=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --target "$tmp/cur" --base "$tmp/base" --json 2>/dev/null)
+    code=$?
+    rm -rf "$tmp"
+    [ "$code" -eq 0 ] || { echo "exit $code, expected 0 (a split that adds nothing)"; echo "$out" | head -20; return 1; }
+    printf '%s' "$out" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+c = d['compared']
+assert (c['base_sentences'], c['target_sentences']) == (3, 4), c
+assert (c['changed'], c['split'], c['removed']) == (1, 1, 0), c
+r = d['sentences'][0]
+assert r['kind'] == 'split' and r['pieces'] == 2 and r['olds'] == 1, r
+assert r['flags'] == [], r['flags']
+"
+}
+
+test_T288() {
+    # Sentences end at 。！？ with any closing quotation mark after them; a terminator inside a bracket that goes on
+    # does not end one; numeric citation markers are not the sentence's punctuation; an unbalanced quotation mark does
+    # not fuse the rest of the paragraph.
+    python3 - <<'PYEOF'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("sc", ".claude/skills/audit/scripts/audit-sentence-changes.py")
+sc = importlib.util.module_from_spec(spec); sys.argv = ["x"]; spec.loader.exec_module(sc)
+sc.FP = sc.fingerprint()
+text = ("已有研究把这种做法称为“活态传承”^［9, 10］^。有学者认为：“技艺离开社区就会失传。”"
+        "这一判断（见表3。下同）影响了后来的政策。")
+got = sc.sentences(text)
+assert got == ["已有研究把这种做法称为“活态传承”。", "有学者认为：“技艺离开社区就会失传。”",
+               "这一判断（见表3。下同）影响了后来的政策。"], got
+f = sc.features(got[0])
+assert (f["commas"], f["parentheses"], f["words"]) == (0, 0, 15), f
+got = sc.sentences("他说“第一句没有收尾。第二句在这里。第三句也在这里。")
+assert len(got) == 3, got
+PYEOF
+}
+
+test_T289() {
+    # The structure audit reads a Chinese draft against Chinese documents: rates per 100 characters, clauses per
+    # Chinese comma, the longest run without punctuation, and its limits. A draft that opens every sentence with a
+    # condition is outside a plain baseline; against an English baseline it is refused, not compared.
+    local tmp out code err
+    tmp=$(mktemp -d) || return 1
+    mkdir -p "$tmp/zh" "$tmp/en"
+    python3 - "$tmp" <<'PYEOF'
+import sys, pathlib
+d = pathlib.Path(sys.argv[1])
+plain = ("这座桥承载两条车道，桥面在春季更换过。工程师测量了每一跨的荷载，并每周记录读数。调查覆盖全县四十座桥梁。"
+         "每份报告都写明检查员、日期和读数所用的仪表。")
+cond = ("如果跨度较长且交通繁忙，荷载就会上升。当桥面潮湿时，仪表读数偏高。如果读数偏高，检查员就会复查。"
+        "由于季节不同，读数是否稳定也不同。")
+english = ("The bridge carries two lanes over the river, and the deck was replaced in the spring. Engineers measured "
+           "the load on each span, and they logged the readings every week. The survey covers forty bridges in the "
+           "county. Each report names the inspector, the date and the gauge that was read. ")
+for i in range(20):
+    (d / "zh" / ("paper%02d.txt" % i)).write_text((plain * 12).replace("四十", "四十%d" % i), encoding="utf-8")
+    (d / "en" / ("paper%02d.txt" % i)).write_text(english * 12, encoding="utf-8")
+(d / "draft.txt").write_text(cond * 10, encoding="utf-8")
+PYEOF
+    out=$(python3 .claude/skills/audit/scripts/audit-prose-structure.py --target "$tmp/draft.txt" --baseline "$tmp/zh" --json 2>/dev/null)
+    code=$?
+    err=$(python3 .claude/skills/audit/scripts/audit-prose-structure.py --target "$tmp/draft.txt" --baseline "$tmp/en" 2>&1 >/dev/null)
+    local code2=$?
+    rm -rf "$tmp"
+    [ "$code" -eq 1 ] || { echo "Chinese baseline: exit $code, expected 1"; return 1; }
+    printf '%s' "$out" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+assert d['language'] == 'zh' and d['baseline_documents'] == 20, (d.get('language'), d['baseline_documents'])
+assert d['target_sentences'] == 40, d['target_sentences']
+assert 'opens_with_sub' in d['outliers'] and 'sub_per_100c' in d['outliers'], d['outliers']
+m = d['metrics']
+assert m['opens_with_sub']['value'] == 1.0 and m['opens_with_sub']['max'] == 0.0, m['opens_with_sub']
+assert m['unpunct_run_max']['value'] == 11 and m['unpunct_run_max']['max'] == 12, m['unpunct_run_max']
+assert 'sub_per_100w' not in m and 'uncalibrated' in d['limits'], sorted(m)
+"  || return 1
+    [ "$code2" -eq 2 ] || { echo "English baseline: exit $code2, expected 2"; return 1; }
+    grep -q "Chinese" <<<"$err" || { echo "the refusal does not say a Chinese draft needs a Chinese baseline: $err"; return 1; }
+}
+
+test_T290() {
+    # Chinese rewrites held to an English venue corpus would compare characters with words. The venue is read for
+    # Chinese sentences only, and a corpus with too few of them is refused (exit 2), never used.
+    local tmp code err
+    tmp=$(mktemp -d) || return 1
+    mkdir -p "$tmp/venue"
+    python3 - "$tmp" <<'PYEOF'
+import sys, pathlib, itertools
+d = pathlib.Path(sys.argv[1])
+words = ["".join(c) for c in itertools.product("abcdefg", repeat=3)]
+for i in range(6):
+    sents = ["The %s stage kept the %s rank in the pool today." % (w, w)
+             for w in (words[(i * 200 + j) % len(words)] for j in range(200))]
+    (d / "venue" / ("doc%d.txt" % i)).write_text(" ".join(sents))
+(d / "pairs.tsv").write_text("id\told\tnew\na\t研究团队在三个村落记录了口述史。\t研究团队在三个村落记录了口述史，并整理了全部录音。\n",
+                             encoding="utf-8")
+PYEOF
+    err=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/pairs.tsv" --baseline "$tmp/venue" --json 2>&1 >/dev/null)
+    code=$?
+    rm -rf "$tmp"
+    [ "$code" -eq 2 ] || { echo "exit $code, expected 2"; return 1; }
+    grep -q "Chinese sentences" <<<"$err" || { echo "the refusal does not name Chinese sentences: $err"; return 1; }
+}
+
+# --- T291-T295: links that carry logic and order, forbidden constructions, the blind read ----------------------
+test_T291() {
     # An author asked for sentence openings that carry "logic and order" (2026-10-28). Links of sequence (More
     # recently, First) and linking phrases (Unlike X,) count, each under its type; a subordinator (While), a
     # hyphenated adjective (Next-generation), a time word without its comma (Recently installed) and a phrase that no
@@ -4025,7 +4594,7 @@ assert "not acceptance" in some["acceptance"] and "blind" in some["acceptance"],
 PYEOF
 }
 
-test_T277() {
+test_T292() {
     # The most sentences in a row that open with no link is set against stretches of the target's own length in each
     # baseline document, so a paragraph is not compared with whole papers. --min-words admits short documents
     # (published related-work sections); a metric that too few of them are long enough for gets no percentile and
@@ -4068,7 +4637,7 @@ assert gl["value"] == 50 and "percentile" not in gl and "50 sentences" in gl["ba
 PYEOF
 }
 
-test_T278() {
+test_T293() {
     # --forbid names a construction the author has ruled out. A sentence that gains one, or an added sentence that has
     # one, is flagged forbidden and counted apart; one that only keeps what it had is not. A colon is forbidden only
     # when asked for. Without --forbid nothing is forbidden and the semicolon is the usual flag. The report also says
@@ -4106,7 +4675,7 @@ assert "not acceptance" in one["acceptance"], one.get("acceptance")
 PYEOF
 }
 
-test_T279() {
+test_T294() {
     # A link added at the opening of a sentence is reported apart from one set off inside it: an author asked for
     # openings that link, and ", however," mid-sentence is not that. Linking words of sequence are links too, so
     # adding one is not flagged; a linking phrase ("Unlike the old float,") says something and is judged like any
@@ -4137,7 +4706,7 @@ assert d['links_added_opening'] == {'however': 1, 'more recently': 1, 'then': 1,
 "
 }
 
-test_T280() {
+test_T295() {
     # blind-pair.py: the order of A and B is fixed and committed (salted sha256) before the read, the secret may not
     # sit with the texts the author is given, a pick must be recorded before the order is shown and only once, and a
     # secret or a text that does not match the commitment is refused.
@@ -4178,7 +4747,7 @@ PYEOF
     rm -rf "$tmp"
 }
 
-test_T281() {
+test_T296() {
     # A word that can open a clause does not always open one. "after a survey" and "until dawn" are prepositions,
     # "at once" is an adverb, a question quoted or named inside a sentence ("such as Where is it?") is a mention, and
     # "such as" opens an example, not a clause. Each was counted as a clause in an added sentence on 2026-10-28; the
@@ -4218,7 +4787,7 @@ assert not bad, bad
 "
 }
 
-test_T282() {
+test_T297() {
     # A link a rewrite adds is reported with the number of venue documents that use that form, opening a sentence or
     # set off by commas inside one: on 2026-10-28 a draft added "by contrast", which none of the venue's 16 papers
     # used, while 9 used "in contrast". A form the venue does not use is named with the forms of the same type it
@@ -4262,7 +4831,7 @@ assert all(r['flags'] == [] for r in by.values()), {k: r['flags'] for k, r in by
 "
 }
 
-test_T283() {
+test_T298() {
     # The reference list is cut at the last line that holds only References or Bibliography, unless that line comes
     # before 30% of the text: a document whose only such line is near the top would otherwise lose nearly all of its
     # prose. Text after a late References line is still dropped.
@@ -4279,7 +4848,7 @@ assert "Bridge this gap" not in fp.strip_markup(late, ".txt"), "the reference li
 PYEOF
 }
 
-test_T284() {
+test_T299() {
     # Terminology against the venue: a British spelling in a draft for a venue that writes American, and a stock
     # phrase no venue document uses, are both reported with the venue's counts. A word or phrase that appears only in
     # a venue document's reference list (its heading after a page break too), or only in the draft's own reference
@@ -4322,7 +4891,7 @@ assert d['venue']['documents'] == 6, d['venue']
 "
 }
 
-test_T285() {
+test_T300() {
     # Terminology inside the draft: one word spelled two ways, one compound written two ways (hyphen, space or
     # closed), and two names of one concept from a --families file are each reported with the draft's counts and the
     # venue's. A clean draft exits 0; no draft prose, or a baseline too small, exits 2.
@@ -4366,7 +4935,7 @@ assert fam['venue_docs'] == {'SVM': 6, 'GBM': 0, 'support vector machine': 0}, f
 "
 }
 
-test_T286() {
+test_T301() {
     # A listed spelling under a prefix is that spelling (recoloured is British like coloured). A linking form the draft
     # uses and no venue document uses (by contrast, where the venue writes in contrast) is named with the venue's forms
     # of the same type; it is a hint, so a draft with nothing else to report exits 0.
@@ -4403,7 +4972,7 @@ assert d['issues'] == 1, d['issues']
 "
 }
 
-test_T287() {
+test_T302() {
     # Wh-words (what, where, whether, which, who, whom, whose, how, why, when) are counted on their own, "what" and
     # "how" included, which the clause list leaves out. A sentence that holds more than the venue's 95th percentile
     # (one, without a venue) is flagged wh: an added one by its count, a rewrite only when it gained them. A
@@ -4439,7 +5008,7 @@ assert d['wh_ceiling'] == {'value': 1, 'from': 'default'}, d.get('wh_ceiling')
 "
 }
 
-test_T288() {
+test_T303() {
     # The structure audit reports wh-words per 100 words and the share of sentences that hold two or more, each
     # against the baseline's range: a draft that leans on what- and where-clauses sentence after sentence is outside
     # it on both, a draft like the baseline is not.
@@ -4484,7 +5053,7 @@ PYEOF
     return $rc
 }
 
-test_T289() {
+test_T304() {
     # Twenty-five added sentences or more, held against a venue, are new prose and are judged as a block: held one by
     # one to the venue's 75th percentile, every sentence of a new section stays under it, and the section loses its
     # long sentences (in 16 venue papers, 59% of published sentences were flagged when judged that way). Each is held
@@ -4540,7 +5109,7 @@ assert "colon" in few["sentences"][0]["flags"], few["sentences"][0]
 PYEOF
 }
 
-test_T290() {
+test_T305() {
     # A split that cuts out a piece shorter than the venue's 10th percentile (10 words without a venue) is flagged
     # short. A sentence compressed whole is not, however short: that is the plainer rewrite this audit lets through.
     # A piece of ordinary length, a sentence that was already that short, and an added short sentence are not
@@ -4569,7 +5138,7 @@ assert d['short_ceiling'] == {'value': 10, 'from': 'default'}, d.get('short_ceil
 "
 }
 
-test_T291() {
+test_T306() {
     # --skip-command NAME drops a placeholder macro with its arguments when the changed-sentence audit reads LaTeX:
     # the placeholder's words and semicolon are not an added sentence, and the sentence added beside it still is.
     # Without the option the placeholder's text is read, as before.
@@ -4603,7 +5172,7 @@ PYEOF
     return $rc
 }
 
-test_T292() {
+test_T307() {
     # The fingerprint drops each command named with --skip-command, its star, optional and brace arguments with
     # it, nested braces included; a longer command name that starts the same is kept, and so is a placeholder whose
     # brace never closes. The fingerprint and structure audits read a draft with placeholders and headings skipped
@@ -4664,7 +5233,7 @@ PYEOF
     return $rc
 }
 
-test_T293() {
+test_T308() {
     # The terminology audit takes --skip-command too: a British spelling inside a placeholder is not the draft's
     # spelling. Without the option it is reported, as before.
     local tmp
@@ -8707,6 +9276,214 @@ if shutil.which("pdftoppm"):
 EOF
 }
 
+test_T280() {
+    # A proposal is judged against the whole paper, not the passage it changes. On one manuscript the abstract's
+    # opening was revised over several rounds, a clause at a time, each round answering one comment and passing every
+    # sentence check; no round asked what the paper was now positioned as. audit-whole-paper.py checks that each
+    # proposal carries its 全文一致性 · Whole-paper consistency section, filled in and quoting the manuscript as it
+    # stands. A complete proposal passes; each planted gap is reported as its own finding and nothing else; Chinese
+    # labels and a Chinese manuscript read the same; every research question listed needs its own row; the supplement,
+    # each result's file and the data read are named and found; a proposal read
+    # at another commit is read again; and nothing to examine exits 2.
+    python3 - ".claude/skills/audit/scripts/audit-whole-paper.py" <<'PYEOF'
+import json, pathlib, subprocess, sys, tempfile, shutil
+S = sys.argv[1]
+d = pathlib.Path(tempfile.mkdtemp())
+(d / "ms").mkdir()
+(d / "ms" / "main.tex").write_text(r"""\title{Wells That Run Dry: A County Survey}
+\begin{abstract}
+We survey dry wells across one county and find that shallow wells failed on 12\% of nights.
+\end{abstract}
+\section{Introduction}
+Farmers in the county rely on shallow wells, and a dry night costs a harvest.
+\section{Related work}
+Earlier surveys counted wells but did not record which nights they failed \cite{smith2020}.
+\section{Method}
+We ask whether well depth predicts failure. We logged every pump nightly for two seasons.
+\section{Results}
+Shallow wells failed on 12\% of nights. Deep wells failed on 2\% of nights.
+\section{Conclusion}
+Depth predicts failure in this county. We did not test other counties.
+""")
+(d / "refs.bib").write_text("@article{smith2020,\n title={Wells},\n}\n")
+(d / "results").mkdir()
+(d / "data").mkdir()
+for f in ("results/shallow.json", "results/deep.json", "data/wells.csv"):
+    (d / f).write_text("x\n")
+(d / "card.md").write_text("""# Intent card
+## 实验角色 · Experiment roles
+| # | Experiment or section | Role | Serves | Where it goes | 现状 |
+|---|---|---|---|---|---|
+| 1 | Shallow wells | core | M1 | main text | 未核 |
+| 2 | Deep wells | credibility | M1 | main text | 未核 |
+""")
+good = r"""# Proposal
+
+## 全文一致性 · Whole-paper consistency
+
+读的版本 · Read at: main.tex at commit abc1234
+改动位置 · Changes at: abstract (claim sentence)
+定位改动 · Positioning change: 是 / yes
+读过的数据 · Data read: data/wells.csv, results/shallow.json
+
+### 对过的地方 · Checked against
+
+| 位置 · Place | 现在的原文 · Current text | 这处改动后 · After this change | 出处 · Source |
+|---|---|---|---|
+| title | "Wells That Run Dry: A County Survey" | consistent |
+| abstract | "shallow wells failed on 12\% of nights" | consistent |
+| intro-first | "Farmers in the county rely on shallow wells" | consistent |
+| related-work | "Earlier surveys counted wells but did not record which nights" | consistent |
+| method-question | "We ask whether well depth predicts failure." | consistent |
+| method-design | "We logged every pump nightly for two seasons." | consistent |
+| result:Shallow wells | "Shallow wells failed on 12% of nights." | consistent | results/shallow.json |
+| result:Deep wells | "Deep wells failed on 2\% of nights." | must-change | results/deep.json#rate |
+| conclusion-first | "Depth predicts failure in this county." | author-decides |
+| conclusion-last | "We did not test other counties." | consistent |
+| supplement | absent: the survey has no supplement | consistent |
+
+### 对全文定位的影响 · Effect on positioning
+
+Before: a survey of failure counts. After: a claim that depth predicts failure, which the deep-well result must carry.
+
+### 要跟着改的 · Must change with it
+
+- result:Deep wells: report it beside the shallow rate in the abstract.
+
+### 最接近的先例 · Closest precedent
+
+先例 · Precedent: \cite{smith2020}
+差别 · Difference: they counted wells; we record which nights each failed.
+"""
+deep_row = '| result:Deep wells | "Deep wells failed on 2\\% of nights." | must-change | results/deep.json#rate |\n'
+follow = "- result:Deep wells: report it beside the shallow rate in the abstract."
+assert deep_row in good and follow in good
+
+def run(text, *extra, full=True):
+    f = d / "p.md"
+    f.write_text(text)
+    args = ["--manuscript", str(d / "ms"), "--intent-card", str(d / "card.md"), "--bib", str(d / "refs.bib"),
+            "--root", str(d)] if full else []
+    r = subprocess.run([sys.executable, S, "--proposal", str(f), "--json", *args, *extra], capture_output=True, text=True)
+    kinds = [x["kind"] for x in json.loads(r.stdout)["proposals"][0]["findings"]] if r.stdout else None
+    return r.returncode, kinds, r
+
+code, kinds, r = run(good)
+assert (code, kinds) == (0, []), (code, kinds, r.stdout[-800:], r.stderr)
+plants = {
+    "section-missing": good.replace("## 全文一致性 · Whole-paper consistency", "## Notes"),
+    "location-missing": good.replace('| conclusion-last | "We did not test other counties." | consistent |\n', ""),
+    "fragment-not-in-manuscript": good.replace("on 2\\% of nights.\"", "on 5\\% of nights.\""),
+    "precedent-missing": good.split("### 最接近的先例")[0],
+    "follow-up-unlisted": good.replace(follow, "- 无 · none"),
+    "positioning-unexplained": good.replace("Positioning change: 是 / yes", "Positioning change: 否 / no"),
+    "experiment-missing": good.replace(deep_row, "").replace(follow, "- 无 · none"),
+    "precedent-not-in-bib": good.replace("\\cite{smith2020}\n差别", "\\cite{jones2019}\n差别"),
+    "verdict-missing": good.replace('other counties." | consistent |', 'other counties." |  |'),
+    "fragment-too-short": good.replace('"Farmers in the county rely on shallow wells"', '"…"'),
+    "positioning-undeclared": good.replace("Positioning change: 是 / yes", "Positioning change: 是 / yes 或 否 / no"),
+    "positioning-effect-missing": good.replace("Before: a survey of failure counts. After: a claim that depth predicts "
+                                               "failure, which the deep-well result must carry.", "<what it is now>"),
+    "read-at-missing": good.replace("读的版本 · Read at: main.tex at commit abc1234\n", ""),
+    "difference-missing": good.replace("差别 · Difference: they counted wells; we record which nights each failed.",
+                                       "差别 · Difference:"),
+    "changes-at-missing": good.replace("Changes at: abstract (claim sentence)", "Changes at: <places>"),
+    # the whole paper is its supplement, its results and its data too
+    "result-source-missing": good.replace(" | results/shallow.json |", " |  |"),
+    "result-source-not-found": good.replace("results/deep.json#rate", "results/none.json#rate"),
+    "data-read-missing": good.replace("读过的数据 · Data read: data/wells.csv, results/shallow.json\n", ""),
+    "data-not-found": good.replace("Data read: data/wells.csv", "Data read: data/none.csv"),
+    }
+for want, text in plants.items():
+    assert text != good, want
+    code, kinds, r = run(text)
+    assert code == 1 and kinds == [want], (want, code, kinds, r.stderr)
+code, kinds, _ = run(good.replace("| supplement | absent: the survey has no supplement | consistent |\n", ""))
+assert code == 1 and kinds == ["location-missing"], kinds
+code, kinds, _ = run(good.replace("Data read: data/wells.csv, results/shallow.json", "Data read: 无：a survey with no data"))
+assert (code, kinds) == (0, []), kinds
+# one listed result does not cover another: "result" alone names no row
+code, kinds, _ = run(good.replace('12% of nights." | consistent |', '12% of nights." | must-change |'))
+assert code == 1 and kinds == ["follow-up-unlisted"], kinds
+# without the manuscript, the card and the bibliography it says what it did not check
+code, kinds, r = run(good, full=False)
+assert code == 0, (code, kinds)
+nc = json.loads(r.stdout)["not_checked"]
+assert len(nc) == 7 and any("manuscript" in x for x in nc) and any("research questions" in x for x in nc) \
+    and any("finding ledger" in x for x in nc), nc
+
+# research questions and the version read: three questions listed, the proposal answers to two of them (the
+# manuscript this comes from lost its third question over a few one-sentence rounds); one row "RQ" cannot stand for
+# all three; a question written absent is a finding; a proposal read at another commit is read again
+(d / "rq.txt").write_text("RQ1: does depth predict failure\nRQ2: do failures cluster\nRQ3: does it reach other counties\n")
+mq = '| method-question | "We ask whether well depth predicts failure." | consistent |\n'
+assert mq in good
+two = (mq.replace("method-question", "question:RQ1")
+       + '| question:RQ2 | "We logged every pump nightly for two seasons." | consistent |\n')
+code, kinds, _ = run(good.replace(mq, two), "--questions", str(d / "rq.txt"))
+assert code == 1 and kinds == ["question-missing"], kinds
+code, kinds, _ = run(good.replace(mq, two + '| question:RQ3 | "We did not test other counties." | consistent |\n'),
+                     "--questions", str(d / "rq.txt"))
+assert (code, kinds) == (0, []), kinds
+code, kinds, _ = run(good.replace(mq, mq.replace("method-question", "question:RQ")), "--questions", str(d / "rq.txt"))
+assert kinds == ["question-missing"] * 3, kinds
+code, kinds, _ = run(good.replace(mq, two + '| question:RQ3 | absent: dropped from the introduction | consistent |\n'),
+                     "--questions", str(d / "rq.txt"))
+assert kinds == ["question-absent"], kinds
+code, kinds, _ = run(good, "--current", "abc1234deadbeef")
+assert (code, kinds) == (0, []), kinds
+code, kinds, _ = run(good, "--current", "0123456deadbeef")
+assert code == 1 and kinds == ["read-at-stale"], kinds
+
+# Chinese labels, verdicts and manuscript: a quotation across a line break, a comment that is not text
+(d / "zh").mkdir()
+(d / "zh" / "main.tex").write_text("\\title{干井调查}\n\\begin{abstract}\n我们调查了一个县的干井，发现浅井在百分之十二的夜里\n"
+                                   "失灵。% 注释：不算正文\n\\end{abstract}\n\\section{引言}\n县里的农户靠浅井灌溉，一夜干井就误一季收成。\n"
+                                   "\\section{结论}\n井深能预测失灵。我们没有测别的县。\n")
+zh = """## 全文一致性
+读的版本：main.tex，2026-11-14
+改动位置：第三节第二段
+定位改动：否
+读过的数据：无：本例只有正文
+### 对过的地方
+| 位置 | 现在的原文 | 这处改动后 | 出处 |
+|---|---|---|---|
+| 题目 | 「干井调查」 | 一致 |
+| 摘要 | 「发现浅井在百分之十二的夜里失灵」 | 一致 |
+| 引言第一段 | 「县里的农户靠浅井灌溉，一夜干井就误一季收成」 | 一致 |
+| 相关工作 | 无此节：短文没有单列相关工作 | 一致 |
+| 研究问题 | 无此节：问题写在引言里 | 一致 |
+| 研究设计 | 无此节：本例略 | 一致 |
+| 实验：浅井 | 「浅井在百分之十二的夜里失灵」 | 跟着改 | results/zh.json |
+| 结论第一句 | 「井深能预测失灵。」 | 待作者定 |
+| 结论最后一句 | 「我们没有测别的县。」 | 一致 |
+| 补充材料 | 无此节：短文没有补充材料 | 一致 |
+### 对全文定位的影响
+不变：改的是第三节的一句说明，题目、摘要和结论说的仍是同一件事。
+### 要跟着改的
+- 实验：浅井：结果节补上夜数的分母。
+"""
+def zrun(text):
+    f = d / "zh" / "p.md"
+    f.write_text(text)
+    r = subprocess.run([sys.executable, S, "--proposal", str(f), "--manuscript", str(d / "zh" / "main.tex"), "--json"],
+                       capture_output=True, text=True)
+    return r.returncode, [x["kind"] for x in json.loads(r.stdout)["proposals"][0]["findings"]]
+assert zrun(zh) == (0, []), zrun(zh)
+assert zrun(zh.replace("改动位置：第三节第二段", "改动位置：摘要第一句")) == (1, ["positioning-unexplained"])
+assert zrun(zh.replace("「我们没有测别的县。」", "「我们测了别的县。」")) == (1, ["fragment-not-in-manuscript"])
+
+# nothing to examine
+(d / "empty").mkdir()
+for argv in (["--proposal", str(d / "empty")], ["--proposal", str(d / "none.md")],
+             ["--proposal", str(d / "p.md"), "--manuscript", str(d / "nowhere")],
+             ["--proposal", str(d / "p.md"), "--intent-card", str(d / "refs.bib")]):
+    r = subprocess.run([sys.executable, S, *argv], capture_output=True, text=True)
+    assert r.returncode == 2, (argv, r.returncode, r.stdout, r.stderr)
+shutil.rmtree(d)
+PYEOF
+}
+
 run_test "T253 float reviews: a tabular in the running text is its own item, and one inside a float or its input is not listed twice" test_T253
 run_test "T254 claim ledger: a supplement outside --base-dir is read with --also-file, two ledgers together" test_T254
 run_test "T255 number ledger: two ledgers read together, each counting its copies in its own files" test_T255
@@ -8730,24 +9507,39 @@ run_test "T272 a number set as 4{,}120 reads as 4,120, and \\, is a space, not a
 run_test "T273 the comma inside 4,120 groups digits and is not counted as a comma" test_T273
 run_test "T274 float reviews: what a figure draws is set out by the elements at each end, and an end that reaches none is marked" test_T274
 run_test "T275 changed-sentence audit: a bare % in a pairs cell is a percent sign, not a comment that cuts the rest" test_T275
-run_test "T276 fingerprint: links of sequence and linking phrases count, each under its type" test_T276
-run_test "T277 fingerprint: the most sentences without a link, against stretches of the same length; --min-words; too few long enough" test_T277
-run_test "T278 changed-sentence audit: --forbid makes a gained semicolon (or colon) forbidden, apart from the flags a reason can keep" test_T278
-run_test "T279 changed-sentence audit: a link added at the opening is reported apart from one inside the sentence" test_T279
-run_test "T280 blind-pair: the order is committed before the read, a pick comes before the reveal, a forged secret is refused" test_T280
-run_test "T281 changed-sentence audit: after/before/until as prepositions, at once, a named question and such as are not clauses" test_T281
-run_test "T282 changed-sentence audit: an added link is reported with the venue documents that use that form" test_T282
-run_test "T283 fingerprint: a reference heading before 30% of the text does not cut it" test_T283
-run_test "T284 terminology: a British spelling and a stock phrase the venue does not use; reference lists not counted" test_T284
-run_test "T285 terminology: one concept written two ways in the draft (spelling, compound, --families); exits 0 and 2" test_T285
-run_test "T286 terminology: a spelling under a prefix, and a linking form the venue does not use as a hint" test_T286
-run_test "T287 changed-sentence audit: wh-words counted apart, a sentence above the ceiling flagged wh" test_T287
-run_test "T288 structure audit: wh-words per 100 words and the share of sentences with two or more" test_T288
-run_test "T289 changed-sentence audit: 25 added sentences are new prose, judged as a block against windows of the venue" test_T289
-run_test "T290 changed-sentence audit: a split that cuts out a piece below the venue's 10th percentile is flagged short" test_T290
-run_test "T291 changed-sentence audit: --skip-command drops a placeholder macro and its arguments from LaTeX prose" test_T291
-run_test "T292 fingerprint and structure audits: --skip-command reads a draft as if its placeholders and headings were not there" test_T292
-run_test "T293 terminology audit: a spelling inside a skipped placeholder is not the draft's" test_T293
+run_test "T276 finding ledger: a closed ledger passes, and a planted row with no fix turns it red" test_T276
+run_test "T277 finding ledger: a recheck by the same reviewer, or of a version before the fix, closes nothing" test_T277
+run_test "T278 finding ledger: a fix not in the repository, a rejection with no reason, an unchecked finding and a failed recheck stay open" test_T278
+run_test "T279 finding ledger: clean-room and cross-review rows are counted apart, and an empty ledger exits 2" test_T279
+run_test "T280 whole-paper consistency: a proposal quotes every place it was judged against, and each planted gap is reported" test_T280
+run_test "T281 finding ledger: a fix records where the fixed text is, and a finding closed by a limitation is counted apart" test_T281
+run_test "T282 finding ledger: before submission an open row passes only with the author's approval on record" test_T282
+run_test "T283 whole-paper gate: a proposal that moves the paper against an open finding is refused, and each open finding where it lands is judged" test_T283
+run_test "T284 changed-sentence audit, Chinese: a revision that adds a 由于 clause and two commas is a revision, flagged for both" test_T284
+run_test "T285 changed-sentence audit, Chinese: a rewrite that only swaps a term is a revision with nothing flagged" test_T285
+run_test "T286 changed-sentence audit, Chinese: an added sentence with ：and ；is flagged, and the limits line says what is measured" test_T286
+run_test "T287 changed-sentence audit, Chinese: a sentence split in two within a three-sentence paragraph is one split" test_T287
+run_test "T288 changed-sentence audit, Chinese: sentences end at 。！？ past quotes and brackets, citation markers removed" test_T288
+run_test "T289 structure audit, Chinese: measured per 100 characters against a Chinese baseline, refused against an English one" test_T289
+run_test "T290 changed-sentence audit, Chinese: an English venue corpus is refused, not compared in another unit" test_T290
+run_test "T291 fingerprint: links of sequence and linking phrases count, each under its type" test_T291
+run_test "T292 fingerprint: the most sentences without a link, against stretches of the same length; --min-words; too few long enough" test_T292
+run_test "T293 changed-sentence audit: --forbid makes a gained semicolon (or colon) forbidden, apart from the flags a reason can keep" test_T293
+run_test "T294 changed-sentence audit: a link added at the opening is reported apart from one inside the sentence" test_T294
+run_test "T295 blind-pair: the order is committed before the read, a pick comes before the reveal, a forged secret is refused" test_T295
+run_test "T296 changed-sentence audit: after/before/until as prepositions, at once, a named question and such as are not clauses" test_T296
+run_test "T297 changed-sentence audit: an added link is reported with the venue documents that use that form" test_T297
+run_test "T298 fingerprint: a reference heading before 30% of the text does not cut it" test_T298
+run_test "T299 terminology: a British spelling and a stock phrase the venue does not use; reference lists not counted" test_T299
+run_test "T300 terminology: one concept written two ways in the draft (spelling, compound, --families); exits 0 and 2" test_T300
+run_test "T301 terminology: a spelling under a prefix, and a linking form the venue does not use as a hint" test_T301
+run_test "T302 changed-sentence audit: wh-words counted apart, a sentence above the ceiling flagged wh" test_T302
+run_test "T303 structure audit: wh-words per 100 words and the share of sentences with two or more" test_T303
+run_test "T304 changed-sentence audit: 25 added sentences are new prose, judged as a block against windows of the venue" test_T304
+run_test "T305 changed-sentence audit: a split that cuts out a piece below the venue's 10th percentile is flagged short" test_T305
+run_test "T306 changed-sentence audit: --skip-command drops a placeholder macro and its arguments from LaTeX prose" test_T306
+run_test "T307 fingerprint and structure audits: --skip-command reads a draft as if its placeholders and headings were not there" test_T307
+run_test "T308 terminology audit: a spelling inside a skipped placeholder is not the draft's" test_T308
 
 header ""
 if [[ "$RUN_RETIRED" == "1" ]]; then

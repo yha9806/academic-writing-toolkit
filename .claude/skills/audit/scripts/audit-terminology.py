@@ -39,8 +39,13 @@ words, or one whose text is mostly not words, is set aside and counted.
 The counts are document counts: "0 of 16" means no venue document holds the form outside its reference list.
 They say what the venue does, not what is right; a term the field has no other word for stays.
 
-Exit: 0 nothing reported; 1 something reported; 2 nothing to read (no prose in the target, fewer venue documents
-than --min-baseline, a --families or --phrases file that is missing or empty) or an argument it does not recognise.
+A Chinese draft is refused (chinese-prose.py beside this script says what is Chinese): the spelling pairs and stock
+phrases are English, so nothing in it would be compared, and "nothing reported" would read as a pass. A Chinese
+sentence in an English draft is left out of the linking words.
+
+Exit: 0 nothing reported; 1 something reported; 2 nothing to read (no prose in the target, a Chinese draft, fewer
+venue documents than --min-baseline, a --families or --phrases file that is missing or empty) or an argument it does
+not recognise.
 """
 import argparse
 import csv
@@ -361,6 +366,9 @@ def main():
     if not drafted:
         die(f"no prose in the target {a.target}")
     draft = Doc("draft", " ".join(t for _, t in drafted))
+    if gate.is_zh(draft.text):
+        die(f"the draft {a.target} is Chinese; the spelling pairs and stock phrases here are English, so nothing in it "
+            "would be compared with the venue")
     venue, venue_aside, venue_uncut = corpus(a.baseline, fp, gate)
     if len(venue) < a.min_baseline:
         die(f"the baseline {a.baseline} gave {len(venue)} documents of {MIN_DOC_WORDS} words or more "
@@ -446,7 +454,7 @@ def main():
     # off by commas inside one. A form no venue document uses is named with the forms of its type that the venue
     # does use. A hint, not counted: with a few dozen venue documents a sound form can be missing by chance.
     gate.FP = fp
-    in_draft = Counter(f for _, t in drafted for s in gate.sentences(t) for f in gate.links(s))
+    in_draft = Counter(f for _, t in drafted for s in gate.sentences(t) if not gate.is_zh(s) for f in gate.links(s))
     venue_links = Counter(f for d in venue for f in {f for s in gate.sentences(d.text) if 5 <= len(s.split()) <= 120
                                                      for f in gate.links(s)})
     unused = []

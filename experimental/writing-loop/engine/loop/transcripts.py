@@ -35,6 +35,31 @@ def _user_text(content):
     return "\n".join(b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text")
 
 
+def author_record(line, uuid):
+    """The transcript record on this line when it is a message the author typed and its uuid begins with `uuid`; None
+    otherwise. An approval, a decision or a verdict names the author's message by uuid, and a tool's output, a sub-agent's
+    prompt, injected text and a compaction summary are `type: user` records too, so the type alone says nothing about
+    whose words they are. The rule is the one read() keeps the author's messages by. The finding ledger ships in the
+    review skill without this engine and carries its own copy (audit-finding-ledger.py, author_line); test_transcripts
+    holds the two to the same cases."""
+    if f'"uuid":"{uuid}'.encode() not in line:
+        return None
+    try:
+        r = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(r, dict) or not str(r.get("uuid") or "").startswith(uuid):
+        return None
+    if r.get("isSidechain") or r.get("isMeta") or r.get("isCompactSummary") or "toolUseResult" in r:
+        return None
+    if r.get("type") == "attachment":  # typed while Claude was still working
+        a = r.get("attachment") or {}
+        return r if a.get("type") == "queued_command" and (a.get("origin") or {}).get("kind") == "human" else None
+    if r.get("type") != "user" or (r.get("origin") or {}).get("kind") != "human":
+        return None
+    return None if _user_text((r.get("message") or {}).get("content")).lstrip().startswith("<bash-input>") else r
+
+
 def _unclassified_kind(text):
     t = text.lstrip()
     for tag in ("<local-command-stdout>", "<local-command-caveat>", "<command-name>", "[Request interrupted", "The app was quit", "<task-notification>"):

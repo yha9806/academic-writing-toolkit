@@ -76,6 +76,9 @@ CHECKS = {
     # rather than handing them an empty chapters/ directory.
     "audit/prose-view.py":
         lambda s, empty: ["python3", str(s), "--out", str(empty / "view"), str(empty / "none.tex")],
+    # No proposal to read: a directory with no proposal in it is not a proposal that passed (exit 2).
+    "audit/audit-whole-paper.py":
+        lambda s, empty: ["python3", str(s), "--proposal", str(empty)],
     # Nothing to compare: no prose in the draft, and no version before it.
     "audit/audit-sentence-changes.py":
         lambda s, empty: ["python3", str(s), "--target", str(empty), "--base", str(empty)],
@@ -92,6 +95,9 @@ CHECKS = {
     "review/audit-review-findings.py":
         lambda s, empty: ["python3", str(s), "--base-dir", str(empty),
                           "--findings", str(empty / "findings.tsv")],
+    # No ledger file, and an empty directory that is no git checkout: nothing closed is not a pass.
+    "review/audit-finding-ledger.py":
+        lambda s, empty: ["python3", str(s), "--ledger", str(empty / "ledger.tsv"), "--repo", str(empty)],
     "map/count-words.mjs":
         lambda s, empty: ["node", str(s), "--base-dir", str(empty)],
     "verify-refs/verify-refs.py":
@@ -122,8 +128,9 @@ NOT_CHECKS = {
     "audit/citations.mjs": "library: citation extraction and notes-source parsing used by the fidelity audit; no claim of its own",
     "audit/quote-fidelity.mjs": "library: quote graders (pure functions) used by the fidelity audit; no claim of its own",
     "audit/pdf-pages.mjs": "library: page labelling of pdftotext output used by the fidelity audit; no claim of its own",
+    "audit/chinese-prose.py": "library: the Chinese reading (detection, sentences, units, word lists) used by the changed-sentence and structure audits; no claim of its own",
     "audit/build-venue-baseline.py": "corpus builder: fetches a venue's papers from arXiv and writes a manifest; makes no pass/fail claim about a manuscript, and its own corpus floor exits 2 (T176)",
-    "audit/blind-pair.py": "blind read: shuffles two versions for the author and proves the order afterwards; the author's pick is the result, not a pass or a fail, and a missing pick, a forged secret or a swapped text exits 2 (T280)",
+    "audit/blind-pair.py": "blind read: shuffles two versions for the author and proves the order afterwards; the author's pick is the result, not a pass or a fail, and a missing pick, a forged secret or a swapped text exits 2 (T295)",
     "audit/venue-topic-fit.py": "venue survey: places a manuscript's topic among a venue's articles and tallies coded contribution types; a position is not a pass or a fail, and an empty corpus, an uncoded row or an unknown code exits 2 (T211, T212)",
 }
 
