@@ -95,9 +95,46 @@ def registry(path=None):
         try:
             cfg = C.load(Path(os.path.expanduser(line)))
             good.append((Path(cfg["_ws"]), cfg))
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, AttributeError):  # AttributeError: JSON, and not an object
             bad.append(line)
     return good, bad
+
+
+def broken_config(line):
+    """(repo or None, gate) for a registered workspace whose config.json does not load, from what the file still shows:
+    the manuscript's checkout, and whether the whole-paper gate is on (None: cannot be told)."""
+    try:
+        text = (Path(os.path.expanduser(line)) / "config.json").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None, None
+    try:
+        raw = json.loads(text)
+    except ValueError:
+        raw = None
+    if isinstance(raw, dict):
+        repo, gates = raw.get("repo"), raw.get("gates") or {}
+        gate = whole_paper_on(raw) if isinstance(gates, dict) else None
+    else:
+        m = re.search(r'"repo"\s*:\s*("(?:[^"\\]|\\.)*")', text)
+        try:
+            repo, gate = json.loads(m.group(1)) if m else None, None
+        except ValueError:
+            repo, gate = None, None
+    return (os.path.expanduser(repo) if isinstance(repo, str) and repo else None), gate
+
+
+def broken_here(bad, cwd):
+    """What a session working in cwd is told about a registered workspace of its manuscript that does not load: the hooks
+    act on none of it, and nothing else would say so. One that no longer names a checkout is left to the commit gate."""
+    if not isinstance(cwd, str):
+        return ""
+    said = []
+    for line in bad:
+        repo, _gate = broken_config(line)
+        if repo and _under(cwd, repo):
+            said.append(f"写作循环：登记的工作区 {line} 的 config.json 读不出（不完整或版本不对），"
+                        "它的记录、提醒和全文一致性门现在都没有在跑。告诉作者，先修好它。")
+    return "\n".join(said)
 
 
 def branch_of(cwd):
@@ -593,10 +630,11 @@ def _git_out(top, *args):
 
 
 def draft_at(top, cfg, rev="HEAD"):
-    """The draft's files committed at rev: each listed file, or the newest version a glob names."""
-    out = _git_out(top, "ls-tree", "-r", "--name-only", rev) or ""
+    """The draft's files committed at rev: each listed file, or the newest version a glob names. NUL-separated (-z), as
+    in changed_drafts: git quotes a name that is not ASCII otherwise, and a quoted name matches no draft."""
+    out = _git_out(top, "ls-tree", "-r", "-z", "--name-only", rev) or ""
     glob = cfg["draft"]["glob"]
-    rels = [r for r in out.splitlines() if _is_draft(r, glob)]
+    rels = [r for r in out.split("\0") if _is_draft(r, glob)]
     if rels and not isinstance(glob, list):
         rels = [max(rels, key=C.version_key)]
     return rels
@@ -614,8 +652,14 @@ def changed_drafts(top, cfg):
     """The draft files the working tree or the index changes, as paths relative to the checkout."""
     glob = cfg["draft"]["glob"]
     specs = list(glob) if isinstance(glob, list) else [":(glob)" + glob]
-    out = _git_out(top, "status", "--porcelain", "--", *specs) or ""
-    return [ln[3:].split(" -> ")[-1].strip('"') for ln in out.splitlines() if len(ln) > 3]
+    entries = iter((_git_out(top, "status", "--porcelain", "-z", "--", *specs) or "").split("\0"))
+    out = []
+    for e in entries:
+        if len(e) > 3:
+            out.append(e[3:])
+            if set(e[:2]) & set("RC"):
+                next(entries, None)  # the name it was renamed or copied from
+    return out
 
 
 def whole_paper_verdict(ws, cfg, top, changed=None):
@@ -1033,7 +1077,7 @@ def handle(payload, regs, spawn=spawn_update, now=None):
 
 
 def main():
-    regs, _bad = registry()
+    regs, bad = registry()
     try:
         payload = json.load(sys.stdin)
     except ValueError:
@@ -1045,6 +1089,9 @@ def main():
             HL.record_event(ws, "hook_error", f"{payload.get('hook_event_name')}：{type(e).__name__}：{e}")
         print(f"writing-loop hook: {type(e).__name__}: {e}", file=sys.stderr)
         return 0
+    if bad and payload.get("hook_event_name") == "UserPromptSubmit":
+        told = ((out or {}).get("hookSpecificOutput") or {}).get("additionalContext")
+        out = _said("\n".join(x for x in (broken_here(bad, payload.get("cwd")), told) if x)) or out
     if out is not None:
         print(json.dumps(out, ensure_ascii=False))
     return 0

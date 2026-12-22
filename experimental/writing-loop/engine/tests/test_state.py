@@ -480,7 +480,7 @@ class StoryPageTest(unittest.TestCase):
         from fixtures import make_transcripts
         ws, cfg = setup(root, CLEAN)
         make_transcripts(root, cfg["transcripts"]["cwd_prefix"], cfg["transcripts"]["git_branch"],
-                         [{"type": "user", "uuid": u, "timestamp": "2026-09-28T00:00:00Z",
+                         [{"type": "user", "uuid": u, "timestamp": "2026-09-28T00:00:00Z", "origin": {"kind": "human"},
                            "message": {"role": "user", "content": "可以"}} for u in on_record])
         p = Path(root) / "card.md"
         p.write_text(card if card is not None else CARD.format(page=page, step2=step2, step3=step3), encoding="utf-8")

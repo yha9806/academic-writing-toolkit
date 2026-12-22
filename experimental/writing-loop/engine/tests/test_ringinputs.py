@@ -44,7 +44,8 @@ class RingInputsTest(unittest.TestCase):
         with TempDir() as root:
             t = Path(root) / "session.jsonl"
             # written compact, as the transcripts are
-            t.write_text(json.dumps({"type": "user", "uuid": "u-1", "timestamp": "2026-01-02T11:30:00Z"},
+            t.write_text(json.dumps({"type": "user", "uuid": "u-1", "timestamp": "2026-01-02T11:30:00Z",
+                                     "origin": {"kind": "human"}},
                                     separators=(",", ":")) + "\n", encoding="utf-8")
             orig = RI._transcript_files
             RI._transcript_files = lambda cfg: [str(t)]

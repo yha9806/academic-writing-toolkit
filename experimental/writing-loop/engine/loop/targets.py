@@ -90,10 +90,12 @@ APPROVAL = re.compile(r"作者授权定稿[:：]\s*uuid\s+([0-9a-f-]{8,})")
 
 
 def _approval_in_transcripts(cfg, uuid):
-    """Whether a session transcript of this workspace carries the author's message with that uuid. The result is
-    cached per uuid in the workspace: the transcripts are large and a message's existence does not change."""
+    """Whether a session transcript of this workspace carries a message the author typed with that uuid
+    (transcripts.author_record). The result is cached per uuid in the workspace: the transcripts are large and a message's
+    existence does not change. The cache was approvals.json until any `type: user` record stopped counting (2026-12); what
+    that file remembers may be a tool's output, so it is not read."""
     ws = Path(cfg["_ws"]) if cfg.get("_ws") else None
-    cache = ws / "cache" / "coverage" / "approvals.json" if ws else None
+    cache = ws / "cache" / "coverage" / "author-messages.json" if ws else None
     try:
         known = json.loads(cache.read_text(encoding="utf-8")) if cache and cache.is_file() else {}
     except (OSError, ValueError):
@@ -101,14 +103,14 @@ def _approval_in_transcripts(cfg, uuid):
     if known.get(uuid) is True:
         return True
     from . import doctor
+    from . import transcripts as T
     files = doctor.all_transcript_files(cfg)
-    needle = f'"uuid":"{uuid}'.encode()
     found = False
     for f in files:
         try:
             with open(f, "rb") as fh:
                 for line in fh:
-                    if needle in line and b'"type":"user"' in line:
+                    if T.author_record(line, uuid):
                         found = True
                         break
         except OSError:
