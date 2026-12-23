@@ -47,6 +47,7 @@ HELPERS = {
 # checkout has. Checked after rewriting, because a str.replace that matched
 # nothing is indistinguishable from one that worked.
 HELPER_COMMAND = re.compile(r"\b(python3?|node) (\.claude/skills/[\w.-]+/scripts/([\w.-]+))")
+USER_INVOKED = "\ndisable-model-invocation: true\n"
 LEFTOVER_COMMAND = re.compile(r"\b(python3?|node)\s+(?:\.claude/skills/|scripts/)")
 
 
@@ -173,6 +174,11 @@ def run(argv, cwd=None, expected=0, timeout=120):
     return result.stdout
 
 
+def claude_code(dest):
+    """Whether this is a Claude Code skill directory (~/.claude/skills), not a Codex one."""
+    return dest.parent.name == ".claude"
+
+
 def state_dir(dest):
     return dest.parent / ("." + dest.name + "-awt")
 
@@ -278,22 +284,25 @@ def prepare(source, stage, dest, python):
             old = dest / name / rel
             if old.is_dir():
                 copy_resource(old, folder / rel)
-        if name == "export":
-            text = text.replace("disable-model-invocation: true\n", "", 1)
+        if not text.startswith("---\n"):
+            raise InstallError("Missing skill frontmatter: " + name)
+        # Only the user may start these. Claude Code reads that from the
+        # frontmatter and ignores agents/openai.yaml; Codex is the reverse.
+        if USER_INVOKED in text.split("---", 2)[1] and not claude_code(dest):
+            text = text.replace(USER_INVOKED, "\n", 1)
             text = text.replace("`disable-model-invocation: true`", "`policy.allow_implicit_invocation: false` in `agents/openai.yaml`")
             metadata = folder / "agents/openai.yaml"
             data = yaml.safe_load(metadata.read_text(encoding="utf-8")) if metadata.exists() else {}
             data = data or {}
             if not isinstance(data, dict) or not isinstance(data.get("policy", {}), dict):
-                raise InstallError("export agents/openai.yaml must contain mapping metadata")
+                raise InstallError(name + " agents/openai.yaml must contain mapping metadata")
             data.setdefault("policy", {})["allow_implicit_invocation"] = False
             write_text(metadata, yaml.safe_dump(data, sort_keys=False))
         write_text(folder / "SKILL.md", text)
-        if not text.startswith("---\n"):
-            raise InstallError("Missing skill frontmatter: " + name)
         front = yaml.safe_load(text.split("---", 2)[1])
-        if front.get("name") != name or not front.get("description") or "disable-model-invocation" in front:
-            raise InstallError("Invalid Codex skill frontmatter: " + name)
+        if front.get("name") != name or not front.get("description") \
+                or "disable-model-invocation" in front and not claude_code(dest):
+            raise InstallError("Invalid skill frontmatter: " + name)
         for rel in re.findall(r"\{skill_dir\}/([A-Za-z0-9/._-]+)", text):
             if not (folder / rel).is_file():
                 raise InstallError("Missing installed helper: " + rel)
@@ -331,22 +340,25 @@ def read_receipt(state):
         return None
     plain_path(path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schemaVersion") != FORMAT or data.get("owner") != OWNER or set(data.get("files", {})) != set(NAMES):
+    # Not which skills it lists: a checkout whose catalogue gained or lost one
+    # has to be able to update what another installed.
+    if data.get("schemaVersion") != FORMAT or data.get("owner") != OWNER \
+            or not isinstance(data.get("files"), dict) or not data["files"]:
         raise InstallError("Unrecognised installation receipt: {}".format(path))
     return data
 
 
-def snapshot(dest):
+def snapshot(dest, names=NAMES):
     plain_path(dest)
     result = {}
-    for name in NAMES:
+    for name in names:
         path = child(dest, name)
         result[name] = manifest(path) if path.exists() else None
     return result
 
 
 def verify(dest, receipt):
-    if not receipt or receipt.get("destination") != str(dest) or snapshot(dest) != receipt["files"]:
+    if not receipt or receipt.get("destination") != str(dest) or snapshot(dest, receipt["files"]) != receipt["files"]:
         raise InstallError("Installed files differ from the saved hashes, or no matching receipt exists")
     smoke(dest, receipt["python"])
 
@@ -398,7 +410,7 @@ def install(source, dest, python, replace_existing=False):
         for name, actual in before.items():
             if actual is None:
                 continue
-            owned = previous and previous.get("destination") == str(dest) and actual == previous["files"][name]
+            owned = previous and previous.get("destination") == str(dest) and actual == previous["files"].get(name)
             if not owned and not replace_existing:
                 raise InstallError("{} exists outside this installer's unchanged files. Inspect it, then use --replace-existing to back it up and replace it.".format(dest / name))
         check_runtime(python)
@@ -411,7 +423,7 @@ def install(source, dest, python, replace_existing=False):
         prepare(source, stage, dest, python)
         after = {name: manifest(stage / name) for name in NAMES}
         smoke(stage, python)
-        if before == after:
+        if before == after and previous and previous["files"] == after:
             # Keep the validated staging outside skill discovery. No installed
             # file is rewritten, and no extra backup is created on a no-op.
             return {"status": "unchanged", "skills": len(NAMES), "destination": str(dest)}
@@ -421,8 +433,10 @@ def install(source, dest, python, replace_existing=False):
                    "sourceDirty": dirty, "destination": str(dest), "python": str(python),
                    "files": after, "backup": str(transaction / "backup"), "installedAt": stamp}
         promote(stage, dest, transaction, before, after, receipt, state / "current.json")
+        # Skills an earlier catalogue installed and this one lacks: not touched, no longer tracked.
+        left = sorted(name for name in (previous or {}).get("files", ()) if name not in NAMES and child(dest, name).exists())
         return {"status": "installed", "skills": len(NAMES), "sourceCommit": commit,
-                "sourceDirty": dirty, "destination": str(dest), "backup": receipt["backup"],
+                "sourceDirty": dirty, "destination": str(dest), "backup": receipt["backup"], "leftInPlace": left,
                 "receipt": str(state / "current.json"), "filesVerified": sum(len(m) for m in after.values())}
 
 

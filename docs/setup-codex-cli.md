@@ -67,6 +67,11 @@ An unchanged installation keeps its existing skill files and receipt. An
 update stages and exercises all nine skills before replacing them, carries
 over the `agents/` and `assets/` folders a host has written into an installed
 skill, and backs up the previous folders. Other skill names are left alone.
+A skill that an earlier version installed and this one no longer has stays
+where it is; the result names it under `leftInPlace`. `/export` and `/readers`
+start only when you call them: in Codex that is recorded in each skill's
+`agents/openai.yaml`, and with `--dest ~/.claude/skills` the frontmatter line
+Claude Code reads is kept instead.
 
 A skill folder that has been edited outside the installer is refused rather
 than overwritten; `--replace-existing` is how you say the edit may go. The
