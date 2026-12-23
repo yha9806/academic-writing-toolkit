@@ -621,7 +621,7 @@ def run(check, cfg, ws, head, sentences, now=None, timeout=TIMEOUT, record=True)
             else:
                 stdout, code = r.stdout, r.returncode
                 if check["id"] == "sentence-changes":
-                    stdout, code = _keep_flags(stdout, code, _open_flags(ws, prev, accepted(cfg)))
+                    stdout, code = _keep_flags(stdout, code, _open_flags(prev, check, cfg, accepted(cfg)))
                     r.stdout = stdout
                 verdict, summary = interpret(check["id"], code, stdout, r.stderr)
             rec.update({"exit": r.returncode, "verdict": verdict, "summary": summary})
@@ -687,23 +687,21 @@ def _sections_outside(data):
             for s in (data.get("block") or {}).get("sections") or [] if s.get("outside")]
 
 
-# The flags a sentence loses when the additions around it grow into a section.
-RELAXED = ("colon", "semicolon", "dash", "parenthesis", "long_for_venue", "dense_for_venue")
+# The punctuation flags a sentence loses when the additions around it grow into a section. Its length is read again: a
+# section written over two commits is held to the same length as one written at once.
+RELAXED = ("colon", "semicolon", "dash", "parenthesis")
 
 
-def _open_flags(ws, prev, acc):
-    """{key: flags} of the sentences flagged at the last commit or in the working tree and not accepted since."""
-    try:
-        cached = json.loads((runs_dir(ws).parent / "worktree.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        cached = {}
-    out = {}
-    for i in ((prev or {}).get("result") or {}).get("issues") or []:
-        out[sentence_key(flag_text(i))] = i.get("flags") or []
-    for i in cached.get("flagged_sentences") or []:
-        out.setdefault(i["key"], i.get("flags") or [])
-    kept = {k: [f for f in v if f in RELAXED] for k, v in out.items() if k not in acc}
-    return {k: v for k, v in kept.items() if v}
+def _open_flags(prev, check, cfg, acc):
+    """{key: flags} of the sentences flagged at the last commit and not accepted since, when that run measured them by
+    the same script and settings. The working tree's flags are not kept: a half-written section is read after every
+    write, and the whole would answer for its halves."""
+    snap = (prev or {}).get("snapshot") or {}
+    if (snap.get("script"), snap.get("config")) != (script_hash(check), config_hash(check, cfg)):
+        return {}
+    kept = {sentence_key(flag_text(i)): [f for f in i.get("flags") or [] if f in RELAXED]
+            for i in (prev.get("result") or {}).get("issues") or []}
+    return {k: v for k, v in kept.items() if v and k not in acc}
 
 
 def _keep_flags(stdout, code, open_flags):
@@ -1549,7 +1547,7 @@ def worktree_check(cfg, ws, timeout=TIMEOUT):
         except (subprocess.TimeoutExpired, OSError) as e:
             out.update({"error": f"改句检查跑不起来：{type(e).__name__}", "unresolved": []})
             return out
-    stdout, code = _keep_flags(r.stdout, r.returncode, _open_flags(ws, prev, acc))
+    stdout, code = _keep_flags(r.stdout, r.returncode, _open_flags(prev, check, cfg, acc))
     verdict, summary = interpret(check["id"], code, stdout, r.stderr)
     if verdict == "failed":
         out.update({"error": summary, "unresolved": []})
@@ -1670,6 +1668,8 @@ def stop_verdict(cfg, ws, reply=None):
     lines = [f"- {where} [{s['key']}] {'、'.join(s['flags'])}：{s['new'][:120]}" for where, s in todo[:8]]
     return (f"有 {len(todo)} 句改句被标出、还没处理（{r.get('summary', '')}）：\n" + "\n".join(lines)
             + f"\n改掉它们，或在 {accepted_path(cfg)} 每句写一行：键<TAB>理由<TAB>谁定的<TAB>句子。句子一改，这一行就失效。"
+            + ("\n工作区里标了 forbidden 的是作者在 draft.forbid 里禁用的写法，写理由不算数，只能改掉，或由作者改这项设置。"
+               if any(w == "工作区" and not not_forbidden(s) for w, s in todo) else "")
             # the gate is the only check that reads the working tree on its own; say how to run the rest before a commit
             + f"\n其余检查提交后才更新；提交前要看它们，跑 loop precheck {ws}。")
 
@@ -1698,6 +1698,7 @@ def chat_rewrites(cfg, ws, reply, timeout=TIMEOUT):
     sc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sc)
     sc.FP = sc.fingerprint()
+    sc.FP.SKIP_COMMANDS = set(K.as_list(K.get(cfg, "draft.skip_commands")))
     draft = [s for p in _worktree_paths(cfg, head) for s in sc.sentences(sc.read_text(sc.FP, Path(cfg["repo"]) / p) or "")]
     norm = {re.sub(r"\s+", " ", s).strip().lower() for s in draft}
     rows = []
@@ -1723,7 +1724,7 @@ def chat_rewrites(cfg, ws, reply, timeout=TIMEOUT):
             if opt in script:
                 argv += [opt, script[script.index(opt) + 1]]
         for i, x in enumerate(script):
-            if x in ("--ledger", "--forbid"):
+            if x in ("--ledger", "--forbid", "--skip-command"):
                 argv += [x, script[i + 1]]
         try:
             r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
@@ -1735,6 +1736,6 @@ def chat_rewrites(cfg, ws, reply, timeout=TIMEOUT):
     out = []
     for s in json.loads(r.stdout)["sentences"]:
         key = sentence_key(s["new"])
-        if s["flags"] and (key not in acc or not not_forbidden(s)):
+        if s["flags"] and key not in acc:   # a reply is not the draft: it may quote wording already replaced
             out.append({"key": key, "flags": s["flags"], "added": s.get("added") or {}, "new": s["new"], "old": s["old"]})
     return out

@@ -264,23 +264,28 @@ ADDITION_PCT = 75   # an added sentence has nothing to be compared with, so it i
 # punctuation rates are left to the fingerprint audit, and its shape is judged whole: the share of words in
 # sentences of 35 or more, the share of sentences under the short ceiling, and the lag-1 of their lengths, each
 # placed among windows of the same number of sentences in every venue document (every fifth start) and outside
-# when beyond the 2.5th-97.5th percentile band. Against whole papers instead of windows, 13 of 16 published chunks
-# were outside on something; against windows, 2 of 16. --forbid and wh still apply sentence by sentence.
+# when beyond the 0.8th-99.2th percentile band (three measures, about 5% between them). Against whole papers instead of
+# windows, 13 of 16 published chunks were outside on something. --forbid and wh still apply sentence by sentence.
 # A new section is a run: added sentences that follow one another in one file, with at most SECTION_GAP revised ones
-# between two of them (a sentence of a rewritten section can pair up with an old one) and never an unchanged one.
+# between two of them (a sentence of a rewritten section can pair up with an old one) and an unchanged one only after
+# KEPT_EVERY added ones: a rewritten section may keep a sentence, and additions scattered over old prose are no section.
 # Counting additions anywhere made the 25th sentence slipped in somewhere clear the flags of the other 24.
 # A section is read in parts of at most PART_MAX sentences, each part's size being one that MIN_VENUE_DOCUMENTS venue
 # documents reach, and placed by the median of its parts: few documents hold a window of 200 sentences, and against
-# those few 31% of published 200-sentence stretches were outside a 16-paper corpus of their own journal. A section no
+# those few 31% of published 200-sentence stretches were outside a 16-paper corpus of their own journal. With parts of
+# 50 and this band, 0-7% of published stretches of 30 to 200 sentences are outside 10 to 30 papers of their journal, and
+# up to 15% outside 5 (30 sentences); with
+# parts of 100 and a 95% band, up to 29% were. A section no
 # such window fits is not judged as one, and its sentences keep the 75th percentile and their punctuation flags.
 BLOCK_MIN = 25
 SECTION_GAP = 2
-PART_MAX = 100
+PART_MAX = 50
+KEPT_EVERY = 10
 VENUE_WORDS = (5, 120)   # the venue's sentences are read between these lengths, and so are a new section's
 BLOCK_PCT = 98
 LONG_WORDS = 35
 WINDOW_STEP = 5
-BAND = (2.5, 97.5)
+BAND = (0.8, 99.2)
 # A split that cuts out a piece shorter than the venue's 10th percentile of sentence length is flagged short: it adds
 # a sentence boundary, and a short sentence after a long one is the long-short rhythm an author reads as machine
 # prose. On 2026-10-28 an author rejected a sentence cut to seven words that no flag had named. A sentence compressed
@@ -1176,19 +1181,23 @@ def new_sections(changes, target, venue_zh, declared=False):
     revised = {(f, s) for f, olds, news in changes if olds for s in news}
     out = []
     for f, ss in target.items():
-        run, gap = [], 0
+        run, gap, since = [], 0, 0
         for s in ss + [None]:
             if s is not None and (f, s) in added:
                 gap = 0
                 if fits(s):
                     run.append(s)
+                    since += 1
                 continue
             gap += 1
             if s is not None and (f, s) in revised and gap <= SECTION_GAP:
                 continue
+            if s is not None and (f, s) not in revised and since >= KEPT_EVERY:
+                since = 0
+                continue
             if len(run) >= BLOCK_MIN:
                 out.append((f, run))
-            run, gap = [], 0
+            run, gap, since = [], 0, 0
     return out
 
 

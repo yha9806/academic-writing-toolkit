@@ -73,13 +73,15 @@ class NewSectionTest(unittest.TestCase):
         self.assertEqual((out["block"]["sentences"], out["block"]["sections"][0]["where"]), (33, "a.txt"))
         self.assertEqual([r["where"] for r in out["sentences"] if "semicolon" in r["flags"]], ["b.txt"])
 
-    def test_a_revised_sentence_does_not_end_a_section_and_an_unchanged_one_does(self):
+    def test_a_revised_sentence_or_one_kept_does_not_end_a_section_and_several_kept_do(self):
         sc = module("audit-sentence-changes.py")
         rng = random.Random(3)
         new, kept, was = shaped(30, rng), sent(14, rng), sent(14, rng)
-        for middle, changed, n in ((was, [("f", ["old"], [was])], 1), (kept, [], 0)):
+        for middle, changed, n in ((was, [("f", ["old"], [was])], 1), (kept, [], 1)):
             ch = [("f", [], [s]) for s in new] + changed
             self.assertEqual(len(sc.new_sections(ch, {"f": new[:15] + [middle] + new[15:]}, False)), n)
+        mixed = [x for i, s in enumerate(new) for x in ([s, sent(9, rng)] if i % 6 == 5 else [s])]
+        self.assertEqual(sc.new_sections([("f", [], [s]) for s in new], {"f": mixed}, False), [])
 
     def test_pairs_are_a_section_only_when_declared(self):
         rng = random.Random(4)
@@ -93,9 +95,9 @@ class NewSectionTest(unittest.TestCase):
     def test_a_long_section_is_read_in_parts_that_the_venue_documents_reach(self):
         sc = module("audit-sentence-changes.py")
         docs = lambda *ls: {"doc_lengths": [[10] * n for n in ls]}   # noqa: E731
-        self.assertEqual(sc.parts_of(60, docs(*[80] * 6)), 1)
-        self.assertEqual(sc.parts_of(250, docs(*[400] * 6)), 3)
-        self.assertEqual(sc.parts_of(90, docs(*[50] * 6, 400)), 2, "one long document is not a venue")
+        self.assertEqual(sc.parts_of(50, docs(*[80] * 6)), 1)
+        self.assertEqual(sc.parts_of(250, docs(*[400] * 6)), 5)
+        self.assertEqual(sc.parts_of(50, docs(*[25] * 6, 400)), 2, "one long document is not a venue")
         self.assertIsNone(sc.parts_of(90, docs(*[400] * 4)))
 
     def test_a_section_no_venue_document_can_be_compared_with_keeps_the_single_sentence_limits(self):
@@ -145,6 +147,28 @@ class LoopTest(unittest.TestCase):
             self.assertEqual(two["clean_head"], one["clean_head"], "the base waits for them")
             self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11, "and on the run after")
 
+    def test_a_section_written_in_two_edits_reads_like_one_written_at_once(self):
+        rng = random.Random(12)
+        ss = shaped(33, rng, SEMI)
+        got = []
+        for steps in ([ss], [ss[:16], ss]):
+            with TempDir() as root:
+                repo, ws, cfg = self.loop(root)
+                for part in steps:
+                    (repo / "sections/01_intro.tex").write_text(INTRO + "\n" + " ".join(part) + "\n", encoding="utf-8")
+                    r = V.worktree_check(cfg, ws)
+                got.append([(s["key"], s["flags"]) for s in r["unresolved"]])
+        self.assertEqual(got[0], got[1])
+
+    def test_a_flag_measured_by_other_settings_is_not_kept(self):
+        cfg = {"repo": ".", "draft": {"glob": "x", "format": "latex"}}
+        check = K.by_id("sentence-changes")
+        prev = {"snapshot": {"script": V.script_hash(check), "config": V.config_hash(check, cfg)},
+                "result": {"issues": [{"new": "A gauge; it reads.", "flags": ["semicolon", "long_for_venue"]}]}}
+        self.assertEqual(list(V._open_flags(prev, check, cfg, {}).values()), [["semicolon"]])
+        cfg["target"] = {"venue_corpus": {"dir": "elsewhere"}}
+        self.assertEqual(V._open_flags(prev, check, cfg, {}), {})
+
     def test_a_section_outside_holds_the_turn_is_said_first_and_is_accepted_on_its_own(self):
         rng = random.Random(7)
         even = " ".join(sent(20, rng) for _ in range(30))
@@ -174,13 +198,21 @@ class LoopTest(unittest.TestCase):
             self.assertEqual([("forbidden" in s["flags"], "SLOT" in s["new"] or "two" in s["new"]) for s in r["unresolved"]],
                              [(True, False)], r)
             V.accepted_path(cfg).write_text(f"{r['unresolved'][0]['key']}\tr\tauthor\tx\n", encoding="utf-8")
-            self.assertIsNotNone(V.stop_verdict(cfg, ws))
+            self.assertIn("写理由不算数", V.stop_verdict(cfg, ws) or "")
             cfg["draft"]["forbid"] = []
             self.assertIsNone(V.stop_verdict(cfg, ws), "the rule taken back, the draft is read again")
             ctx = {"cfg": cfg, "ws": "", "tmp": "", "inputs": {}, "head": "x"}
             for c in ("fingerprint-venue", "structure-venue", "terminology-venue", "sentence-changes"):
                 argv = K.by_id(c)["argv"](ctx)
                 self.assertEqual(argv[argv.index("--skip-command") + 1], "SLOT", c)
+            cfg["draft"]["forbid"] = ["semicolon"]
+            (repo / "sections/01_intro.tex").write_text(text.replace("river;", "river,"), encoding="utf-8")
+            shown = "```\nThe gauge reads the wide river; \\SLOT{a; b} the float sinks.\n```"
+            said = V.chat_rewrites(cfg, ws, shown)
+            self.assertEqual([("a; b" in s["new"], "forbidden" in s["flags"]) for s in said], [(False, True)], said)
+            with V.accepted_path(cfg).open("a", encoding="utf-8") as fh:
+                fh.write(f"{said[0]['key']}\tthe old wording, quoted\tauthor\tx\n")
+            self.assertEqual(V.chat_rewrites(cfg, ws, shown), [])
 
 
 def fill(n=60, seed=8):
@@ -213,6 +245,7 @@ class TerminologyTest(unittest.TestCase):
         m = module("audit-terminology.py")
         self.assertEqual(m.join_broken("time-lapse and time-\nlapse, bridge and brid-\nge, cata-\nlogue"),
                          "time-lapse and time-lapse, bridge and bridge, catalogue")
+        self.assertEqual(m.join_broken("open access, open-\naccess"), "open access, open-access")
 
     def test_ligatures_and_curly_apostrophes_in_the_venue_are_letters(self):
         with TempDir() as root:
@@ -243,6 +276,28 @@ class TerminologyTest(unittest.TestCase):
             code, out = self.audit(root, main % "sec/none", name="main.tex")
             self.assertEqual((code, out["inputs_not_read"]), (2, ["sec/none"]))
             self.assertNotIn("术语与会场一致", out["summary_zh"])
+            for form in ("\\import{sec/}{m}", "\\subfileinclude{sec/m}", '\\input{"sec/m"}'):
+                got = self.audit(root, "\\begin{document}" + fill() + form + "\\end{document}", name="main.tex")[1]
+                self.assertEqual([r["form"] for r in got["spelling"]], ["colour"], form)
+            (Path(root) / "chapters").mkdir()
+            for text in ("\\input{glyphtounicode}\\begin{document}" + fill() + "\\end{document}\\input{x}",
+                         fill() + " \\iffalse \\input{x} \\fi \\input{sec/m}"):
+                self.assertEqual(self.audit(root, text, name="chapters/c.tex")[1]["inputs_not_read"], [], text[:30])
+
+    def test_footnotes_and_link_text_are_read_and_an_address_ends_before_the_full_stop(self):
+        with TempDir() as root:
+            for name, text in (("d.md", "\n\n[^1]: Colour.\n"), ("d.md", "\n\n[Aim]: The colour is red.\n"),
+                               ("d.tex", " See \\hyperref[sec:x]{the colour section}.")):
+                self.assertEqual([r["form"] for r in self.audit(root, fill() + text, name=name)[1]["spelling"]], ["colour"], text)
+        m = module("audit-terminology.py")
+        self.assertEqual(m.ADDRESS.sub("@", "See https://x.org/a. Ask j@x.org. (www.x.org) Go."), "See @. Ask @. (@) Go.")
+
+    def test_curly_apostrophes_in_the_author_s_lists_are_read_like_the_draft_s(self):
+        with TempDir() as root:
+            p = Path(root) / "p.txt"
+            p.write_text("on the author\u2019s part\n", encoding="utf-8")
+            out = self.audit(root, fill() + " It is on the author\u2019s part.", "It was red color.", "d.md", "--phrases", p)[1]
+        self.assertEqual([x["phrase"] for x in out["stock"]], ["on the author's part"])
 
     def test_a_venue_with_no_majority_is_said_to_leave_spelling_uncompared(self):
         with TempDir() as root:

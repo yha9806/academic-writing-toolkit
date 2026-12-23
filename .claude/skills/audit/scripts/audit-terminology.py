@@ -235,11 +235,14 @@ def join_broken(text):
     """A word broken at a line end, as the document writes it elsewhere: hyphenated when that form is the commoner one
     there, else closed. Without the hyphen a "time-/lapse" was a second way of writing "time-lapse"."""
     rest = BROKEN.sub(" ", text).lower()
-    closed, hyphened = Counter(re.findall(r"[a-z]+", rest)), Counter(re.findall(r"[a-z]+-[a-z]+", rest))
+    words = re.findall(r"[a-z]+", rest)
+    opened = set(zip(words, words[1:]))   # "open-/access" where the document writes "open access" is a compound
+    closed, hyphened = Counter(words), Counter(re.findall(r"[a-z]+-[a-z]+", rest))
 
     def one(m):
         a, b = m.group(1), m.group(2)
-        keep = hyphened[f"{a}-{b}".lower()] > closed[(a + b).lower()]
+        shut = closed[(a + b).lower()]
+        keep = hyphened[f"{a}-{b}".lower()] > shut or not shut and (a.lower(), b.lower()) in opened
         return a + ("-" if keep else "") + b
     return BROKEN.sub(one, text)
 
@@ -250,29 +253,38 @@ _ARG = r"\{[^{}]*\}"
 TEX_UNSEEN = re.compile(
     r"\\(?:includegraphics|includepdf|includesvg|url|path|nolinkurl|bibliography|bibliographystyle|addbibresource|input|include|"
     r"subfile|graphicspath|usepackage|lstinputlisting|hypersetup|color|cellcolor|rowcolor|columncolor|pagecolor|"
-    r"href|textcolor|colorbox|hyperref)\*?" + _OPT + _ARG
+    r"href|textcolor|colorbox)\*?" + _OPT + _ARG
+    + r"|\\hyperref\s*\[[^\]]*\]"
     + r"|\\(?:definecolor" + _OPT + _ARG + r"\s*" + _ARG + r"\s*" + _ARG + r"|fcolorbox" + _OPT + _ARG + r"\s*" + _ARG + ")")
-MD_UNSEEN = re.compile(r"(?s:```.*?```)|`[^`\n]*`|(?<=\])\([^()\s]*(?:\s+\"[^\"]*\")?\)|(?m:^\s*\[[^\]]+\]:.*$)|"
+MD_UNSEEN = re.compile(r"(?s:```.*?```)|`[^`\n]*`|(?<=\])\([^()\s]*(?:\s+\"[^\"]*\")?\)|"
+                       r"(?m:^ {0,3}\[(?!\^)[^\]\n]+\]:[^\S\n]*(?:<[^>\n]*>|\S+)[^\S\n]*(?:\"[^\"\n]*\")?[^\S\n]*$)|"
                        r"(?<![\w])-?@[\w:.#$%&+?<>~/-]*\w")
-ADDRESS = re.compile(r"(?:https?://|www\.)[^\s<>\"{}|\\^`]+|[\w.+-]+@[\w-]+\.[\w.]+")
-INPUTS = re.compile(r"\\(?:input|include|subfile)\s*\{([^{}]+)\}|\\input\s+([^\s{}\\]+)")
+ADDRESS = re.compile(r"(?:https?://|www\.)[^\s<>\"{}|\\^`]*[^\s<>\"{}|\\^`.,;:!?)\]]|"
+                     r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]+)+")
+INPUTS = re.compile(r"\\(?:input|include|subfile|subfileinclude|InputIfFileExists)\s*\{([^{}]+)\}|"
+                    r"\\(?:sub)?(?:import|inputfrom|includefrom)\*?\s*\{([^{}]*)\}\s*\{([^{}]+)\}|\\input\s+([^\s{}\\]+)")
 
 
 def with_inputs(path, missing, seen=None, root=None):
-    """The LaTeX of path with the files it reads in their places. LaTeX looks from the main file's folder."""
+    """The LaTeX of path with the files it reads in their places. LaTeX looks from the main file's folder, which for a
+    chapter given on its own is one above it. A file not found counts as unread only in the body: a preamble reads
+    files of the TeX distribution."""
     seen, root = seen or {path.resolve()}, root or path.parent
     text = re.sub(r"(?<!\\)%.*", "", path.read_text(encoding="utf-8", errors="replace"))
+    text = re.sub(r"(?s)\\iffalse\b.*?\\fi\b|\\verb\*?([^\w\s*]).*?\1", " ", text)
+    body, end = text.find(r"\begin{document}"), text.find(r"\end{document}")
 
     def one(m):
-        name = (m.group(1) or m.group(2)).strip()
-        for base in (root, path.parent):
+        name = (m.group(1) or m.group(4) or str(Path(m.group(2) or "") / (m.group(3) or ""))).strip().strip('"')
+        for base in (root, path.parent, *list(root.resolve().parents)[:3]):
             for f in (base / name, base / (name + ".tex")):
                 if f.is_file():
                     if f.resolve() in seen:
                         return " "
                     seen.add(f.resolve())
                     return with_inputs(f, missing, seen, root)
-        missing.append(name)
+        if m.start() > body and (end < 0 or m.start() < end):
+            missing.append(name)
         return " "
     return INPUTS.sub(one, text)
 
@@ -396,7 +408,7 @@ def read_families(path):
     fam = {}
     with open(p, newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh, delimiter="\t"):
-            c, t = (row.get("concept") or "").strip(), (row.get("term") or "").strip()
+            c, t = (row.get("concept") or "").strip(), plain(row.get("term") or "").strip()
             if c and t:
                 fam.setdefault(c, []).append(t)
     if not fam:
@@ -408,7 +420,7 @@ def read_phrases(path):
     p = Path(path)
     if not p.is_file():
         die(f"no --phrases file at {path}")
-    got = [x.strip() for x in p.read_text(encoding="utf-8").splitlines() if x.strip() and not x.startswith("#")]
+    got = [x.strip() for x in plain(p.read_text(encoding="utf-8")).splitlines() if x.strip() and not x.startswith("#")]
     if not got:
         die(f"{path}: no phrase in it")
     return got
@@ -435,7 +447,7 @@ def main():
     drafted = [(f, read(f, fp, gate, unread if single else None)[0]) for f in files(a.target)]
     drafted = [(f, t) for f, t in drafted if t]
     if not drafted:
-        die(f"no prose in the target {a.target}")
+        die(f"no prose in the target {a.target}" + (f"; not found: {', '.join(unread)}" if unread else ""))
     draft = Doc("draft", " ".join(t for _, t in drafted))
     if gate.is_zh(draft.text):
         die(f"the draft {a.target} is Chinese; the spelling pairs and stock phrases here are English, so nothing in it "
@@ -567,7 +579,7 @@ def main():
             print("spelling was not compared with the venue: as many of its documents spell one way as the other, or none "
                   "shows either")
         if unread:
-            print(f"not read, no such file: {', '.join(unread)}")
+            print(f"not read, not found from the draft's folder: {', '.join(unread)}")
         of = lambda r, k="": (f"venue {r[k + 'venue_docs']} of {nv}"  # noqa: E731
                               + (f", domain {r[k + 'domain_docs']} of {nd}" if domain else ""))
         if spelled:

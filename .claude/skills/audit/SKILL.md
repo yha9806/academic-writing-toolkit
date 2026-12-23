@@ -380,7 +380,8 @@ writes nothing. Nothing to examine exits 2.
    section: each is held only to the venue's 98th percentile, and the
    section's long-sentence share, short-sentence share and length lag-1 are
    set against windows of as many sentences in the venue (`block`), a long
-   section in parts of at most 100. Sentences slipped in here and there are
+   section in parts of at most 50. A run may keep one old sentence after
+   every 10 new ones. Sentences slipped in here and there are
    judged one by one however many they are. So are those of a section that
    fewer than 5 venue documents are long enough to compare with; the report
    says so. A `--pairs` file does not say where its rows stand: add
@@ -426,8 +427,8 @@ writes nothing. Nothing to examine exits 2.
    is read as a whole; the run record and the summary name that base. A
    flagged sentence keeps the base where it was until the sentence is fixed,
    or until the author accepts it, by a row in the accepted-rewrites ledger or
-   by moving `draft.base_ref` forward. A flag also stays when prose written
-   after it makes the sentence part of a new section. A section outside the
+   by moving `draft.base_ref` forward. A committed punctuation flag also stays when prose
+   written after it makes the sentence part of a new section. A section outside the
    venue's range holds the turn like a flagged sentence and has a key of its
    own to accept. The loop takes the author's rules from the workspace, not
    from a command line: `draft.forbid` (a list of `semicolon`, `colon`,
