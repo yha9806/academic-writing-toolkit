@@ -91,7 +91,5 @@ jobs:
       - name: Configure git core.fileMode false (make doctor expects this)
         run: git config core.fileMode false
       - run: make doctor
-      - name: Regression suite, including validators of bundles retired under archive/skills/
+      - name: Regression suite, including validators of bundles retired under archive/skills/ and the node tests
         run: make test-all
-      - name: Catalogue truth, the notes contract, the fidelity audit and the workspace scaffold
-        run: node --test scripts/test-catalogue.mjs scripts/test-notes-lint.mjs scripts/test-citation-fidelity.mjs scripts/test-scaffold.mjs
