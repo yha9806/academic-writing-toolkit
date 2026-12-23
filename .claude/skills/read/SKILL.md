@@ -16,19 +16,12 @@ This skill activates on: `read`, `next page`, `continue`, `skip to p.N`, `read p
 
 ## PDF limits
 
-Both are advisory: the host does not enforce them, so say when you cross one.
-Say which one you are in rather than asserting either.
+Both are advisory. Nothing counts pages or stops you, so say when you cross
+one, and do not present the budget as tracked.
 
-- **Maximum 15 pages per invocation.** In the app a wider range is denied
-  before it runs, with `PAGE_RANGE_EXCEEDED`.
-- **Maximum 90 pages per session** — a context-health budget, counted in the
-  app from successful reads folded out of the session log, and denied with
-  `PAGE_BUDGET_EXCEEDED`. It counts what went through the harness; reading
-  done outside it is invisible to the count. The fold counts calls, not
-  distinct pages, so re-reading a page you already read spends the budget
-  again — say so before repeating a range.
-- Outside the app nothing counts for you: the limits are a rule you follow
-  imperfectly, and you should not present the budget as tracked.
+- **Maximum 15 pages per invocation.**
+- **Maximum 90 pages per session** — a context-health budget. A page read
+  twice counts twice; say so before repeating a range.
 - When a request approaches the budget, say so and suggest a new session.
 
 ## Workflow

@@ -545,7 +545,9 @@ CHECKS = [
      "scope": {"kind": "cite"}, "needs": [], "optional": _literature_optional,
      "inputs": _none, "outside": _no_outside,
      "argv": lambda ctx: _node(ctx, "audit/audit-citation-fidelity.mjs") + ["--base-dir", ".", "--json"]},
-    {"id": "citation-style", "name": "引文格式", "kind": "script", "scripts": ["scripts/audit-citations.py"],
+    # Disabled in the audit skill (category D) until its false-positive rate is measured, so the name says so here. On
+    # one thesis at least 32 of its 136 "phantom" citations were parse errors: a possessive, a bare year, a common noun.
+    {"id": "citation-style", "name": "引文格式（误报率没量过，不作数）", "kind": "script", "scripts": ["scripts/audit-citations.py"],
      "formats": ["markdown"], "instead": {"latex": "cite-bib"},
      "scope": {"kind": "cite"}, "needs": [], "optional": _literature_optional,
      "inputs": _none, "outside": _no_outside,

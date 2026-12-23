@@ -12,7 +12,6 @@ import { lintNotes, EVIDENCE_VALUES } from '../.claude/skills/note/scripts/notes
 
 const PRODUCT_ROOT = resolve(import.meta.dirname, '..')
 const SKILLS_SRC = join(PRODUCT_ROOT, '.claude', 'skills')
-const SKILL_DOCS = join(PRODUCT_ROOT, 'docs', 'skills')
 const AWT = join(PRODUCT_ROOT, 'scaffold', 'awt.mjs')
 
 const CATALOGUE = readdirSync(SKILLS_SRC, { withFileTypes: true })
@@ -92,9 +91,11 @@ function skillProse() {
     where: `.claude/skills/${name}/SKILL.md`,
     body: readFileSync(join(SKILLS_SRC, name, 'SKILL.md'), 'utf8'),
   }))
-  if (existsSync(SKILL_DOCS)) {
-    for (const f of readdirSync(SKILL_DOCS).filter((n) => n.endsWith('.md'))) {
-      out.push({ where: `docs/skills/${f}`, body: readFileSync(join(SKILL_DOCS, f), 'utf8') })
+  for (const dir of ['docs/skills', 'docs/use-cases', '.cursor/rules']) {
+    const folder = join(PRODUCT_ROOT, ...dir.split('/'))
+    if (!existsSync(folder)) continue
+    for (const f of readdirSync(folder).filter((n) => /\.mdc?$/.test(n))) {
+      out.push({ where: `${dir}/${f}`, body: readFileSync(join(folder, f), 'utf8') })
     }
   }
   return out
@@ -113,6 +114,18 @@ test('no skill or skill document sends the reader to a command outside the catal
   }
   assert.deepEqual([...new Set(dangling)].sort(), [],
     `these name a skill the catalogue does not have:\n  ${[...new Set(dangling)].sort().join('\n  ')}`)
+})
+
+test('no skill says something is enforced by the app that was retired', () => {
+  // The app and its guards went on 2026-09-20; the sentences that said it
+  // denies a page range or an export stayed, because the clean-up looked for
+  // paths and these name none.
+  const wrong = []
+  for (const { where, body } of skillProse()) {
+    const found = /AWT app|\bin the app\b|dsh mode|_(?:RANGE|BUDGET)_EXCEEDED|EXPORT_SOURCES_UNRESOLVED/i.exec(body)
+    if (found) wrong.push(`${where}: ${found[0]}`)
+  }
+  assert.deepEqual(wrong, [], `these describe enforcement nothing does:\n  ${wrong.join('\n  ')}`)
 })
 
 test('the notes template a workspace ships passes the lint /note declares mandatory', () => {

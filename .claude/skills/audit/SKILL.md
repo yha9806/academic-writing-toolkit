@@ -62,6 +62,15 @@ This skill activates on: `audit`, `consistency check`, `check numbers`, `/audit`
    - References to tables and figures must match actual table/figure numbers.
    - Forward references ("Chapter 6 will show...") must be fulfilled.
 
+   For LaTeX, four scripts beside this file check what the model would have to
+   compile to see. The writing loop runs them on a registered manuscript; run
+   them yourself otherwise (`--help` gives the arguments): `audit-cross-refs.py`
+   (a label whose reference prints the wrong number), `audit-front-matter.py`
+   (what the title and abstract leave a reader to guess),
+   `audit-float-reviews.py` (figures and tables changed since anyone looked at
+   them), `audit-generated-copies.py` (copied tables against what their
+   generator emits now).
+
    **D. Citation checks — disabled in this release (disclosed gap)**
 
    The deterministic citation tiers previously run here are disabled: measured
@@ -70,7 +79,8 @@ This skill activates on: `audit`, `consistency check`, `check numbers`, `/audit`
    institutional authors, and flagged the comma form that Cite Them Right
    Harvard mandates. Until the checker meets a measured, disclosed
    false-positive rate, do not run it and do not present citation
-   consistency as audited. Reference integrity is still covered by
+   consistency as audited. The writing loop's table still lists its result on a
+   Markdown draft, marked as not to be relied on. Reference integrity is still covered by
    `/verify-refs` (BibTeX records) and by the notes-file contract lint.
 
    **E. Claim positioning (deterministic, runs before F and G — positioning
@@ -145,7 +155,7 @@ sentence's row is kept as `retired <commit>`, never removed. `--migrate-headings
 prints a diff that moves run-in `\paragraph` headings out of sentence cells and
 writes nothing. Nothing to examine exits 2.
 
-**G. Claim ledger — does a LaTeX manuscript's claim match its archived source?**
+**J. Claim ledger — does a LaTeX manuscript's claim match its archived source?**
 
    ```
    python3 .claude/skills/audit/scripts/audit-claim-ledger.py --base-dir . --ledger ledger.tsv --json
@@ -533,4 +543,4 @@ range and where the manuscript sits. Numbers, not verdicts.}
 2. **No emoji** in output.
 3. **Report all instances**, not just the first occurrence. If a statistic appears in 4 chapters with 2 different values, list all 4 locations.
 4. **Be specific** about locations. Provide chapter number, section number, and surrounding context so the user can find the issue quickly.
-5. **Do not flag stylistic issues.** This skill checks data consistency, not prose quality.
+5. **Style is measured, not listed as an issue.** What G, G2b and G3 measure goes under Measurements; a rewritten sentence that G2 flags is reported the way G2 says.

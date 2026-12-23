@@ -28,4 +28,4 @@ Reading notes use a standardised template (`literature/reading_notes/_template_N
 
 ## Cursor Note
 
-For full skill functionality (/read, /note, /verify, etc.), use Claude Code, Codex CLI, or Gemini CLI. Cursor rules provide baseline writing conventions only.
+For full skill functionality (/read, /note, /verify-refs, etc.), use Claude Code, Codex CLI, or Gemini CLI. Cursor rules provide baseline writing conventions only.

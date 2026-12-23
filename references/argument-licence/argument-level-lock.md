@@ -198,5 +198,5 @@ Stop before prose editing when the four levels cannot be separated, a headline
 claim has no direct evidence anchor, licensed scope is unknown, a late framing
 upgrade lacks a matching design, a boundary appears only in limitations, a
 research-design problem is being presented as a wording task, or the proposed
-repair only adds defensive complexity. In enforced dsh mode, approvals remain harness events. A report field
+repair only adds defensive complexity. A report field
 or legacy CSV approval value is display only and cannot authorise an edit.
