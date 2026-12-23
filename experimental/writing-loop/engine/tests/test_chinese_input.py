@@ -272,6 +272,21 @@ class ChineseAndTheNewerMeasuresTest(unittest.TestCase):
         self.assertEqual(mixed["wh_ceiling"], {"value": 1, "from": "default"})
         self.assertIn("wh", {r["where"]: r for r in mixed["sentences"]}["e"]["flags"])
 
+    def test_a_list_is_not_folded_in_chinese_and_the_set_of_new_sentences_is_in_one_language(self):
+        rng = random.Random(11)
+        rows = [("n", "", "三次测量的结果是 0.32, 0.10, 0.25 和 0.40。")] + [(f"c{i}", "", chinese(40, rng)) for i in range(29)]
+        rows.append(("e", "", "However, the scores are 0.32, 0.10, 0.25 and 0.40, which is where the gauge stops."))
+        with TempDir() as root:
+            out = changes("--pairs", write_pairs(Path(root) / "p.tsv", rows), "--new-section", "--baseline",
+                          self.venue(root, chinese, self.LENGTHS))
+        by = {r["where"]: r for r in out["sentences"]}
+        self.assertEqual((by["n"]["features_new"]["commas"], by["n"].get("folded_away", [])), (2, []))
+        self.assertEqual((by["e"]["features_new"]["commas"], by["e"]["folded_away"]), (1, ["commas"]), "the English one is")
+        self.assertIn("as one item", out["limits"])
+        got = out["new_prose"]
+        self.assertEqual((got["sentences"], got["other_language"], sorted(got["metrics"])), (30, 1, ["linking_opener_share"]))
+        self.assertIn("dense_commas", out["block"]["metrics"])
+
     def test_an_opening_link_and_a_forbidden_mark_are_read_in_chinese(self):
         old = "研究团队在三个村落记录了口述史。"
         rows = [("o", old, "然而，研究团队在三个村落记录了口述史。"), ("f", old, "研究团队记录了一件事：三个村落的口述史。")]

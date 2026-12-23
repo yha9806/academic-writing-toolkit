@@ -46,6 +46,15 @@ def versions(root, old, new):
     return ["--target", Path(root) / "cur", "--base", Path(root) / "base"]
 
 
+PHRASES = [0] * 6 + [1] * 6 + [2] * 5 + [3, 4, 5]   # "of silt" phrases in a venue sentence: one in ten has more than 3
+
+
+def silt(k, rng):
+    """A sentence with k prepositional phrases, its length drawn apart from them."""
+    body = ["The", rng.choice(WORDS), rng.choice(WORDS), rng.choice(WORDS), "reads"] + ["of", "silt"] * k
+    return " ".join(body + [rng.choice(WORDS) for _ in range(max(0, rng.choice(LENGTHS) - len(body)))]) + "."
+
+
 def semicolons(out):
     return sum("semicolon" in r["flags"] for r in out["sentences"])
 
@@ -71,7 +80,8 @@ class NewSectionTest(unittest.TestCase):
                                     {"a.txt": old + shaped(33, rng, SEMI), "b.txt": [sent(12, rng, SEMI)] + old[:20]}),
                           "--baseline", venue(root))
         self.assertEqual((out["block"]["sentences"], out["block"]["sections"][0]["where"]), (33, "a.txt"))
-        self.assertEqual([r["where"] for r in out["sentences"] if "semicolon" in r["flags"]], ["b.txt"])
+        self.assertEqual({(r["where"], r["new_section"]) for r in out["sentences"]}, {("a.txt", True), ("b.txt", False)})
+        self.assertEqual(semicolons(out), 34)
 
     def test_a_revised_sentence_or_one_kept_does_not_end_a_section_and_several_kept_do(self):
         sc = module("audit-sentence-changes.py")
@@ -124,8 +134,10 @@ class NewSectionTest(unittest.TestCase):
             v = venue(root)
             p = write_pairs(Path(root) / "p.tsv", [(f"r{i}", "", s) for i, s in enumerate(shaped(33, rng, SEMI))])
             apart, whole = changes("--pairs", p, "--baseline", v), changes("--pairs", p, "--baseline", v, "--new-section")
-        self.assertEqual((apart["block"], semicolons(apart)), (None, 33))
-        self.assertEqual((whole["block"]["sentences"], semicolons(whole)), (33, 0))
+        self.assertEqual((apart["block"], whole["block"]["sentences"]), (None, 33))
+        self.assertEqual((semicolons(apart), semicolons(whole)), (33, 33))
+        long = lambda out: sum("long_for_venue" in r["flags"] for r in out["sentences"])   # noqa: E731
+        self.assertGreater(long(apart), long(whole), "only a section is let its long sentences")
 
     def test_a_long_section_is_read_in_parts_that_the_venue_documents_reach(self):
         sc = module("audit-sentence-changes.py")
@@ -146,6 +158,42 @@ class NewSectionTest(unittest.TestCase):
         self.assertEqual((out["block"]["sections"], out["block"]["not_judged"][0]["sentences"]), ([], 33))
         self.assertEqual(semicolons(out), 33)
         self.assertIn("没法整体判断", V.interpret("sentence-changes", 1, json.dumps(out), "")[1])
+
+
+    def test_a_section_s_density_is_read_in_the_same_parts_as_its_shape(self):
+        rng = random.Random(21)
+        old = [silt(k, rng) for k in (0, 1, 2, 0, 1, 2) * 5]
+        usual = lambda n: [silt(rng.choice(PHRASES), rng) for _ in range(n)]   # noqa: E731
+        dense = lambda n: [silt(5, rng) for _ in range(n)]   # noqa: E731
+        got = {}
+        with TempDir() as root:
+            v = Path(root) / "venue"
+            v.mkdir()
+            for i in range(6):
+                r = random.Random(i)
+                (v / f"d{i}.txt").write_text(" ".join(silt(r.choice(PHRASES), r) for _ in range(220)), encoding="utf-8")
+            for name, added in (("all", dense(100)), ("one", usual(80) + dense(40)), ("none", usual(120))):
+                got[name] = changes(*versions(root, {"a.txt": old}, {"a.txt": old + added}), "--baseline", v)["block"]
+        part = {k: b["metrics"]["dense_prepositions"] for k, b in got.items()}
+        self.assertEqual({k: b["sections"][0]["parts"] for k, b in got.items()}, {"all": 2, "one": 3, "none": 3})
+        self.assertEqual((part["all"]["value"], "dense_prepositions" in got["all"]["outside"]), (1.0, True))
+        self.assertEqual((len(part["all"]["heaviest"]), part["all"]["heaviest"][0]["where"]), (10, "a.txt"))
+        self.assertEqual((part["one"]["outside"], part["one"]["parts_beyond"]), (False, [3]), "one part is only named")
+        self.assertEqual((part["none"]["outside"], "parts_beyond" in part["none"]), (False, False))
+        self.assertIn("只提示", V.interpret("sentence-changes", 0, json.dumps(
+            {"block": {**got["one"], "outside": [], "sections": [{**got["one"]["sections"][0], "outside": []}]},
+             "sentences": [], "changed": 120, "flagged": 0, "issues": []}), "")[1])
+
+    def test_a_venue_read_with_a_paper_left_out_is_not_the_cached_whole_one(self):
+        rng = random.Random(22)
+        with TempDir() as root:
+            v = venue(root, docs=7)
+            argv = ["--pairs", write_pairs(Path(root) / "p.tsv", [(f"r{i}", "", s) for i, s in enumerate(shaped(33, rng))]),
+                    "--baseline", v, "--venue-cache", Path(root) / "c.json"]
+            whole, less = changes(*argv), changes(*argv, "--exclude", "d6*")
+            again = changes(*argv, "--exclude", "d6*")
+        self.assertEqual([(x["venue"]["documents"], x["venue"]["excluded"]) for x in (whole, less)], [(7, []), (6, ["d6.txt"])])
+        self.assertEqual(again, less, "the cache holds what the first reading found, the paper left out included")
 
 
 class LoopTest(unittest.TestCase):
@@ -178,9 +226,9 @@ class LoopTest(unittest.TestCase):
             self.write(repo, " ".join(first + rest), 1_700_000_300)
             two = self.run_check(cfg, ws)
             self.assertEqual((two["result"]["block"] or {}).get("sentences"), 33)
-            self.assertEqual((two["verdict"], two["result"]["kept_flags"]), ("findings", 11), two["summary"])
+            self.assertEqual((two["verdict"], semicolons(two["result"])), ("findings", 11), two["summary"])
             self.assertEqual(two["clean_head"], one["clean_head"], "the base waits for them")
-            self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11, "and on the run after")
+            self.assertEqual(semicolons(self.run_check(cfg, ws)["result"]), 11, "and on the run after")
 
     def test_a_section_written_in_two_edits_reads_like_one_written_at_once(self):
         rng = random.Random(12)
@@ -203,15 +251,15 @@ class LoopTest(unittest.TestCase):
             self.write(repo, " ".join(first), 1_700_000_200)
             self.run_check(cfg, ws)
             self.write(repo, " ".join(first + rest), 1_700_000_300)
-            self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11)
+            self.assertEqual(semicolons(self.run_check(cfg, ws)["result"]), 11)
             v = Path(root) / "venue"
             v.rename(Path(root) / "away")
             self.assertEqual(self.run_check(cfg, ws)["verdict"], "failed")
             self.assertEqual(self.run_check(cfg, ws)["verdict"], "failed")
             (Path(root) / "away").rename(v)
-            self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11)
+            self.assertEqual(semicolons(self.run_check(cfg, ws)["result"]), 11)
             cfg["draft"]["forbid"] = ["dash"]
-            self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11)
+            self.assertEqual(semicolons(self.run_check(cfg, ws)["result"]), 11)
 
     def test_accepted_flags_of_a_section_are_counted_and_the_tree_is_read_again_after_a_run(self):
         rng = random.Random(17)
@@ -224,7 +272,7 @@ class LoopTest(unittest.TestCase):
             self.run_check(cfg, ws)
             after = V.worktree_check(cfg, ws)
             kept = lambda r: sum("semicolon" in s["flags"] for s in r["unresolved"])   # noqa: E731
-            self.assertEqual((kept(before), kept(after)), (0, 11), "the run's flags reach the tree's reading")
+            self.assertEqual((kept(before), kept(after)), (11, 11), "flagged before the commit and after it")
             self.write(repo, " ".join(first + rest), 1_700_000_300)
             issues = self.run_check(cfg, ws)["result"]["issues"]
             V.accepted_path(cfg).write_text("".join(f"{V.sentence_key(i['new'])}\tr\tauthor\tx\n" for i in issues), encoding="utf-8")

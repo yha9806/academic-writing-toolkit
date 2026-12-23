@@ -2,8 +2,10 @@
 """Check each rewritten sentence against the sentence it replaced, and against the venue's own sentences.
 
     python3 audit-sentence-changes.py --target <file or dir> --base <file or dir> [--baseline <dir>] [--carriers <file>] [--json]
-    python3 audit-sentence-changes.py --pairs <tsv with columns id, old, new> [--baseline <dir>] [--json]
-    (a pairs file may add the columns verdict and reason once the author has read the rewrites)
+    python3 audit-sentence-changes.py --pairs <tsv with columns id, old, new> [--baseline <dir>] [--new-section] [--json]
+    (a pairs file may add the columns verdict and reason once the author has read the rewrites; --new-section says that
+     its added rows are one new section in reading order)
+    (either form: --exclude GLOB, repeatable, leaves the authors' own papers out of the baseline)
     (either form: --venue-cache <file> keeps the venue's measured sentences between runs, and --forbid semicolon,
      --forbid colon or --forbid dash names a construction the author has ruled out)
 
@@ -38,11 +40,26 @@ without --baseline, one) is flagged wh: an addition by its count, a rewrite when
 wh-clause as a prepositional phrase moves the cost rather than removing it: 9 of 13 such rewrites in one round were
 flagged for prepositions or modifiers instead.
 
-Twenty-five added sentences or more, against a venue, are read as new prose and judged as a block (see BLOCK_MIN):
-each is held only to the venue's 98th percentile, punctuation is left to the fingerprint audit, and the block's
-long-sentence share, short-sentence share and length lag-1 are placed among windows of as many sentences in the
-venue's documents. Held one by one to the 75th, a new section is written with no long sentence. A split that cuts out
-a piece under the venue's 10th percentile of length is flagged short; a sentence compressed whole is not.
+Twenty-five added sentences or more that follow one another in one file, against a venue, are read as a new section
+(see BLOCK_MIN; a pairs file says nothing about position, so there the caller declares it with --new-section). Each is
+held to the venue's 98th percentile for words, clauses, commas and prepositions (the counts that grow with length), to
+its 90th for adverbs and modifiers, and a colon, semicolon, dash or worded parenthesis is flagged as in any added
+sentence. The section's long-sentence share, short-sentence share and length lag-1 are placed among windows of as many
+sentences in the venue's documents, a long section in parts of at most 50 by the middle of its parts. Held one by one
+to the 75th, a new section is written with no long sentence. Its density is judged whole as well: for clauses, commas,
+prepositions, adverbs and modifiers, the share of its sentences above the venue's 90th percentile is placed among the
+same windows, in the same parts, and above the band it is outside, with the heaviest sentences named to be read first.
+A sentence dense on its own (past the 98th) is still flagged. A split that cuts out a piece under the venue's 10th
+percentile of length is flagged short; a sentence compressed whole is not.
+
+A list of numbers, formulas, or names that hold a digit or capitals ("0.61 on Elm3.1-20B, 0.28 on Elm2.5-8B and
+0.55 on Oak1.5-VL-6B", "stations 12, 14, 18 and 20") is one item: it is folded to its first item before commas and
+prepositions are counted, in the draft and in the venue. Its words still count. A sentence over a line only with the
+list counted item by item is named apart (folded_away) and not flagged for it. Lists in Chinese are not folded.
+
+The new and rewritten sentences are also read as a set: the share that open with a link to the sentence before, and
+wh-words per 100 words, each beside the venue's documents one by one (median, range, percentile). Both are hints and
+never set the exit. --exclude GLOB leaves the authors' own papers out of the venue.
 
 Adverbs are words ending in -ly and a closed list of others (also, still, only, even, very, often, instead ...);
 connectives such as however, thus and consequently are not counted. Modifiers stand in for a part-of-speech
@@ -132,6 +149,7 @@ to give percentiles) or an argument it does not recognise.
 import argparse
 import csv
 import difflib
+import fnmatch
 import importlib.util
 import json
 import re
@@ -260,12 +278,13 @@ ADDITION_PCT = 75   # an added sentence has nothing to be compared with, so it i
 # section loses its long sentences; on 2026-10-28 a section written against this audit had no sentence of 35 words
 # or more (the venue's papers: 18-49% of their words) and a negative length lag-1. Judged that way, 59% of 960
 # published sentences (60 from each of 16 CVPR/ICCV/ECCV papers, against the other 15) were flagged, and 41% at the
-# 90th. So a block is held sentence by sentence only to the 98th percentile (7% of those sentences flagged), its
-# punctuation rates are left to the fingerprint audit, and its shape is judged whole: the share of words in
+# 90th. So a block is held sentence by sentence to the 98th percentile for the counts that grow with length (words,
+# clauses, commas, prepositions), and its shape is judged whole: the share of words in
 # sentences of 35 or more, the share of sentences under the short ceiling, and the lag-1 of their lengths, each
 # placed among windows of the same number of sentences in every venue document (every fifth start) and outside
-# when beyond the 0.8th-99.2th percentile band (three measures, about 5% between them). Against whole papers instead of
-# windows, 13 of 16 published chunks were outside on something. --forbid and wh still apply sentence by sentence.
+# when beyond the 0.8th-99.2th percentile band (three measures, about 5% between them; the density measures below use
+# its upper edge). Against whole papers instead of windows, 13 of 16 published chunks were outside on something.
+# --forbid and wh still apply sentence by sentence.
 # A new section is a run: added sentences that follow one another in one file, with at most SECTION_GAP revised ones
 # between two of them (a sentence of a rewritten section can pair up with an old one) and at most one unchanged
 # sentence for KEPT_EVERY added ones: a rewritten section may keep a sentence, and additions scattered over old prose
@@ -281,13 +300,23 @@ ADDITION_PCT = 75   # an added sentence has nothing to be compared with, so it i
 # odd part, so a part beyond every window of the venue is named, but does not count as outside: with 5 papers that put
 # 20-33% of published 200-sentence stretches outside. With
 # parts of 100 and a 95% band, up to 29% were. A section no
-# such window fits is not judged as one, and its sentences keep the 75th percentile and their punctuation flags.
+# such window fits is not judged as one, and its sentences keep the 75th percentile.
+# The 98th was first applied to every count, and punctuation was not flagged at all, which was a mistake (2026-11-10):
+# ten sentences written on purpose as machine prose were flagged 9 of 10 alone and 5 of 10 among 271 sentences,
+# because adverbs held to the 98th (3) let three side by side through, "not X but rather Y" passed on two adverbs, and
+# a colon, a semicolon and a dash had been handed to the fingerprint audit, whose rate per 1,000 words does not move
+# for one sentence in 271. A new section does not need long sentences to have adverbs, and the venue flags a colon in 15%
+# of its sentences but the draft in hand held none, so adverbs and modifiers go back to the 90th (the line a
+# revision is held to) and the four punctuation flags go back to every added sentence. Published sentences carry
+# them often enough (colon 15%, worded parenthesis 12%, dash 3%, semicolon 2%) that they are a prompt to re-read,
+# not a finding; a block of an author who writes none sees them only when one slips in.
 BLOCK_MIN = 25
 SECTION_GAP = 2
 PART_MAX = 50
 KEPT_EVERY = 10
 VENUE_WORDS = (5, 120)   # the venue's sentences are read between these lengths, and so are a new section's
 BLOCK_PCT = 98
+BLOCK_DEVICES = ("adverbs", "modifiers")
 LONG_WORDS = 35
 WINDOW_STEP = 5
 BAND = (0.8, 99.2)
@@ -309,7 +338,10 @@ LIMITS = ("not measured: adjectives outside the suffix and word lists, nouns use
           "opened by 'that', a comma splice beyond the comma it adds, a pronoun (it, they) a removal left without its "
           "antecedent, a noun a revision dropped, a repeat reworded rather than copied, a colon that opens a list told "
           "apart from one that restates, a clause after 'after', 'before' or 'until' whose verb is a present tense "
-          "with no auxiliary; the writing loop reads committed versions only")
+          "with no auxiliary, how many items a list of numbers or names holds (its commas and prepositions are counted "
+          "as one item's; its words still count), a run of nouns with no preposition between them, a list of plain "
+          "words told apart from a series of pauses, whether a block is dense when it has fewer than 25 added "
+          "sentences or no venue document that long; the writing loop reads committed versions only")
 # On 2026-10-28, 3 of the 5 rewrites an author rejected carried no flag (see the rounds in the docstring).
 ACCEPTANCE = ("no flag is not acceptance: a style round is accepted by the author reading before and after blind "
               "(blind-pair.py)")
@@ -558,10 +590,14 @@ def modifier_tokens(s):
 
 def worded_parentheses(s):
     """Parentheses holding a lowercase word: an aside ("(roughly)", "(both historians)"), not a number, a symbol or an
-    abbreviation being defined ("(CC)")."""
+    abbreviation being defined ("(CC)"). Not those inside quoted text (a label is quoted as it is) and
+    not those that hold a digit ("(3.20 m, 95 % CI 2.75 to 3.64)": a value with its unit is data). On 2026-11-10
+    three of the seven sentences this flagged in a block, once block mode flagged parentheses again, were of these
+    two kinds."""
     if is_zh(s):
         return zh().worded_parentheses(s)
-    return sum(1 for inner in PAREN_WORDED.findall(s) if re.search(r"\b[a-z]{3,}\b", inner))
+    return sum(1 for inner in PAREN_WORDED.findall(QUOTED.sub(" ", s))
+               if re.search(r"\b[a-z]{3,}\b", inner) and not re.search(r"\d", inner))
 
 
 # A link to the sentence before ("However,", "For example,", ", in turn,") is not what makes a rewrite long or dense,
@@ -611,21 +647,85 @@ def unlinked(s):
 # sides: the draft's sentences and the venue's.
 DIGIT_GROUP_COMMA = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 
+# A list of data items is one item. "0.61 on Elm3.1-20B, 0.28 on Elm2.5-8B and 0.55 on Oak1.5-VL-6B" holds two
+# commas and three prepositions, and none of them is a pause or a phrase the reader has to attach: it is one value per
+# model. On 2026-11-10 a results section that reported each quantity for three models had 8 of its 196 added sentences
+# flagged dense at the venue's 98th percentile, every one for such a list (ten indices, three values with their
+# models). A data item is a number or an inline formula (MATH), which may carry an interval in brackets and one
+# "on/for/at/in/with <name or names>"; or a name: a word that holds a digit or two capitals (Elm3.1-20B, ALIGN, K12B7)
+# or is one capital letter. Two or more items of one kind joined by commas, "and" or "or" are folded to the first
+# before commas and prepositions are counted, on both sides: the draft's sentences and the venue's (whose numeric
+# citation lists, "[12, 15, 23]", fold the same way; a LaTeX draft's \cite is removed before this script reads it).
+# When only the last value names what the values are on ("0.45, 0.45 and 0.50 on A, B and C"), that phrase stays with
+# the first. A number followed by a name is not a list ("In 2019, ALIGN ..."), and neither is a list of plain words
+# ("the gauge, the float and the weir") or numbers set with no space after the comma ("0.5,0.7"). The words of a folded list still count: a sentence is as long as it is.
+# What the list alone would have raised is kept beside the sentence (folded_away) and counted apart, so a report with
+# fewer flags does not hide how many sentences carry such lists.
+_B, _E = r"(?<![\w.-])(?<!\d,)", r"(?![\w-])"
+_NUM = _B + r"(?:MATH|[-+\u2212]?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)*)(?:\s?%)?)" + _E
+_NAME = _B + (r"(?:MATH|[A-Za-z][\w./-]*\d(?:[\w./-]*\w)?|\d[\w.-]*[A-Za-z](?:[\w.-]*\w)?"
+              r"|[A-Za-z]*[A-Z][a-z0-9-]*[A-Z](?:[\w-]*\w)?|[B-HJ-Z])") + _E
+_ANY = r"(?:" + _NUM + r"|" + _NAME + r")"
+_JOIN = r"(?:\s*,\s+|\s*,?\s+(?:and|or)\s+)"
+_NAMES = _NAME + r"(?:\s+MATH)?(?:" + _JOIN + _NAME + r"(?:\s+MATH)?)*"
+_ON = r"\s+(?:on|for|at|in|with)\s+(?:the\s+)?"
+_NUM_ITEM = (_NUM + r"(?:\s*[(\[]\s*" + _ANY + r"(?:\s*(?:,|;|to|and|-|\u2013)\s*" + _ANY + r")*\s*[)\]])?"
+             + r"(?:" + _ON + r"(?:" + _NAMES + r"|" + _NUM + r"))?")
+_NAME_ITEM = _NAME + r"(?:\s+MATH)?"
+DATA_LIST = re.compile(r"(?P<num>" + _NUM_ITEM + r")(?:" + _JOIN + _NUM_ITEM + r")+"
+                       r"|(?P<name>" + _NAME_ITEM + r")(?:" + _JOIN + _NAME_ITEM + r")+")
+_ON_TAIL = re.compile(_ON + r"(?:" + _NAMES + r"|" + _NUM + r")$")
+_HAS_ON = re.compile(_ON)
+
+
+def _first_item(m):
+    first = m.group("num")
+    if first is None:
+        return m.group("name")
+    tail = _ON_TAIL.search(m.group(0))
+    return first + tail.group(0) if tail and not _HAS_ON.search(first) else first
+
+
+def fold_lists(s):
+    """s with each list of data items cut to its first item. A cut can leave a list of names behind ("0.45 on A, B and
+    C"), so it is repeated until nothing changes. A Chinese sentence is returned as it is."""
+    if is_zh(s):
+        return s
+    for _ in range(4):
+        t = DATA_LIST.sub(_first_item, s)
+        if t == s:
+            break
+        s = t
+    return s
+
+
+def _commas(s):
+    return s.count(",") - len(DIGIT_GROUP_COMMA.findall(s))
+
+
+def unfolded(s):
+    """Commas and prepositions with every item of a data list counted: what features() reported before lists folded."""
+    if is_zh(s):
+        f = features(s)
+        return {k: f[k] for k in ("commas", "prepositions")}
+    return {"commas": _commas(s), "prepositions": len(PREP.findall(s))}
+
 
 def features(s):
     if is_zh(s):
         return zh().features(s)
+    folded = fold_lists(s)
     return {
         "words": len(s.split()),
         "clauses": len(clause_tokens(s)),
-        "commas": s.count(",") - len(DIGIT_GROUP_COMMA.findall(s)),
+        "commas": _commas(folded),
         "colons": len(re.findall(r":(?!\d)", s)),
         "semicolons": s.count(";"),
         "dashes": len(DASH.findall(s)),
         "parentheses": s.count("("),
         "adverbs": len(adverb_tokens(s)),
         "modifiers": len(modifier_tokens(s)),
-        "prepositions": len(PREP.findall(s)),
+        "prepositions": len(PREP.findall(folded)),
         "opener": 1 if OPENER.match(s) else 0,
         "wh": len(wh_tokens(s)),
     }
@@ -1089,7 +1189,7 @@ def read_pairs(path):
     return rows
 
 
-def _venue_key(baseline, chinese=False):
+def _venue_key(baseline, chinese=False, exclude=()):
     """What the venue's distribution depends on: the corpus files (name, size, modification time) and the code that
     measures them: this script, the fingerprint audit it reads prose with and, for a Chinese run, the Chinese reading,
     whose word lists are there to be revised."""
@@ -1099,6 +1199,7 @@ def _venue_key(baseline, chinese=False):
               *([HERE / "chinese-prose.py"] if chinese else [])):
         h.update(f.read_bytes())
     h.update("\0".join(getattr(FP, "SKIP_COMMANDS", [])).encode("utf-8"))
+    h.update("\0".join(sorted(exclude)).encode("utf-8"))
     for f in sorted(p for p in Path(baseline).rglob("*") if p.is_file()):
         st = f.stat()
         h.update(f"{f.relative_to(baseline)}\0{st.st_size}\0{st.st_mtime_ns}\0".encode("utf-8"))
@@ -1107,33 +1208,42 @@ def _venue_key(baseline, chinese=False):
     return h.hexdigest()
 
 
-def venue_distribution(fp, baseline, cache=None, chinese=False):
+PER_DOCUMENT = ("clauses", "commas", "prepositions", "adverbs", "modifiers", "wh")
+
+
+def venue_distribution(fp, baseline, cache=None, chinese=False, exclude=()):
     """The venue's sentences, measured. Reading a corpus of PDFs takes seconds; with --venue-cache the columns are kept
     and reused while neither the corpus nor this code has changed. chinese: the corpus's Chinese documents and Chinese
-    sentences only, with the English length limits converted to characters."""
-    key = _venue_key(baseline, chinese) if cache else None
+    sentences only, with the English length limits converted to characters. exclude: file-name globs left out (the
+    authors' own papers: a venue that holds them is partly the thing being measured)."""
+    key = _venue_key(baseline, chinese, exclude) if cache else None
     if cache:
         try:
             got = json.loads(Path(cache).read_text(encoding="utf-8"))
             if got.get("key") == key:
                 return {"documents": got["documents"], "sentences": got["sentences"], "columns": got["columns"],
-                        "link_docs": got["link_docs"], "doc_lengths": got["doc_lengths"], "cached": True,
+                        "link_docs": got["link_docs"], "doc_lengths": got["doc_lengths"],
+                        "doc_features": got["doc_features"], "doc_opens": got["doc_opens"],
+                        "excluded": got["excluded"], "cached": True,
                         **({"language": "zh"} if chinese else {})}
         except (OSError, ValueError, KeyError):
             pass
     global ENGLISH_ONLY
     ENGLISH_ONLY = not chinese
     try:
-        return _venue_columns(fp, baseline, cache, chinese, key)
+        return _venue_columns(fp, baseline, cache, chinese, key, exclude)
     finally:
         ENGLISH_ONLY = False
 
 
-def _venue_columns(fp, baseline, cache, chinese, key):
+def _venue_columns(fp, baseline, cache, chinese, key, exclude=()):
     docs = fp.collect(Path(baseline)) if not chinese else _chinese_documents(fp, Path(baseline))
-    kept, sents, link_docs, doc_lengths = 0, [], Counter(), []
+    kept, sents, link_docs, doc_lengths, doc_features, doc_opens, excluded = 0, [], Counter(), [], [], [], []
     lo, hi = venue_range(chinese)
-    for _, text, _ in docs:
+    for name, text, _ in docs:
+        if any(fnmatch.fnmatch(Path(name).name, g) for g in exclude):
+            excluded.append(name)
+            continue
         if not chinese and hasattr(fp, "word_share") and fp.word_share(text) < getattr(fp, "MIN_WORD_SHARE", 0.3):
             continue
         ss = ([s for s in sentences(text) if 5 <= len(s.split()) <= 120] if not chinese else
@@ -1143,6 +1253,9 @@ def _venue_columns(fp, baseline, cache, chinese, key):
             sents.extend(ss)
             link_docs.update({t for s in ss for t in links(s)})
             doc_lengths.append([zh().length(s) if chinese else len(s.split()) for s in ss])
+            fs = [features(s) for s in ss]
+            doc_features.append({k: [f[k] for f in fs] for k in PER_DOCUMENT})
+            doc_opens.append(sum(1 for s in ss if opening(s)))
     if kept < MIN_VENUE_DOCUMENTS or len(sents) < MIN_VENUE_SENTENCES:
         if chinese:
             die(f"the rewrites are Chinese and the baseline {baseline} gave {len(sents)} Chinese sentences from {kept} "
@@ -1155,9 +1268,12 @@ def _venue_columns(fp, baseline, cache, chinese, key):
     if cache:
         Path(cache).parent.mkdir(parents=True, exist_ok=True)
         Path(cache).write_text(json.dumps({"key": key, "documents": kept, "sentences": len(sents), "columns": cols,
-                                           "link_docs": link_docs, "doc_lengths": doc_lengths}), encoding="utf-8")
+                                           "link_docs": link_docs, "doc_lengths": doc_lengths,
+                                           "doc_features": doc_features, "doc_opens": doc_opens,
+                                           "excluded": excluded}), encoding="utf-8")
     return {"documents": kept, "sentences": len(sents), "columns": cols, "link_docs": link_docs,
-            "doc_lengths": doc_lengths, **({"language": "zh"} if chinese else {})}
+            "doc_lengths": doc_lengths, "doc_features": doc_features, "doc_opens": doc_opens, "excluded": excluded,
+            **({"language": "zh"} if chinese else {})}
 
 
 def shape(lengths, short_at, long_at):
@@ -1224,7 +1340,7 @@ def parts_of(n, venue):
     return None
 
 
-def block_report(judged, unjudged, venue, short_at):
+def block_report(judged, unjudged, venue, short_at, rows_of):
     """The new sections together: every section's shape, and what is outside in any. metrics are those of the first
     section outside, else of the longest."""
     if not judged and not unjudged:
@@ -1233,6 +1349,9 @@ def block_report(judged, unjudged, venue, short_at):
     for f, ss in judged:
         rows.append({"where": f, "begins": " ".join(ss[0].split()[:8]) if not is_zh(ss[0]) else ss[0][:16],
                      "text": " ".join(ss), **block_shape([features(s)["words"] for s in ss], venue, short_at)})
+        dense, outside = block_density(ss, venue, rows_of, f)
+        rows[-1]["metrics"].update(dense)
+        rows[-1]["outside"] += outside
     lead = next((r for r in rows if r["outside"]), max(rows, key=lambda r: r["sentences"]) if rows else None)
     return {"sentences": sum(r["sentences"] for r in rows), "per_sentence_pct": BLOCK_PCT,
             "metrics": lead["metrics"] if lead else {},
@@ -1267,6 +1386,94 @@ def block_shape(lengths, venue, short_at):
                              "outside": v < lo or v > hi, **({"parts_beyond": beyond} if beyond else {})}
         if v < lo or v > hi:
             out["outside"].append(k)
+    return out
+
+
+# Held one by one to the 98th percentile, a block can be dense in every sentence and carry no flag: thirty added
+# sentences with five prepositional phrases each, in a venue where one sentence in ten has more than three, passed
+# with exit 0. And on 2026-11-10, 196 added sentences held one by one to the 75th percentile gave 118 dense flags that
+# said nothing a reader could act on, while the one thing that set the block apart went unsaid: 22% of its sentences
+# held more prepositions than the venue's 90th percentile, where the venue's 16 papers ran from 2% to 20%, and on
+# length, commas, adverbs and modifiers it sat at the low end. So a block's density is judged whole, feature by
+# feature: the share of its sentences above the venue's 90th percentile (the line a revision is held to), placed
+# among windows of as many sentences in each venue document, lists folded on both sides. Only a share above the
+# band's top is outside; a block with few dense sentences is what a density check has nothing to say about. For a
+# feature that is outside, the sentences that carry most of it are named, heaviest first: where to start reading.
+# Windows, not whole papers, for the reason given at BLOCK_MIN. Measured on 2026-12-23 by holding each paper out of its
+# own corpus (12 CVPR/ICCV/ECCV, 40 NAACL and 44 journal papers), a published stretch is outside on at least one of
+# the five features in 5-12% of cases at 30 to 50 sentences and up to 6% at 100 to 200, held to 10 papers or more, and
+# in 8-18% and 3-14% held to 5. On shape or density together it is 6-19% and up to 9%, and 14-36% and 3-20% held to 5
+# (the high ends at 50 sentences). Outside is a reason to read the sentences it names, not a finding that the section
+# is too dense. The price of flagging devices and punctuation sentence by sentence, on the same papers: 34-38% of
+# published sentences carry a flag inside a section (20-26% for punctuation), against 7-8% when only length was read.
+HEAVIEST = 10
+
+
+def block_density(ss, venue, rows_of, where):
+    """(metrics, outside) for a new section: the share of its sentences above the venue's 90th percentile, for each
+    density feature, read in the same parts as its shape and placed by their median."""
+    k = parts_of(len(ss), venue)
+    n = len(ss) // k
+    cuts = [i * len(ss) // k for i in range(k + 1)]
+    fs = [features(s) for s in ss]
+    metrics, outside = {}, []
+    for key in DENSITY:
+        line = at(venue["columns"][key], VENUE_PCT)
+        windows = sorted(sum(1 for v in d[key][i:i + n] if v > line) / n
+                         for d in venue["doc_features"] for i in range(0, len(d[key]) - n + 1, WINDOW_STEP))
+        parts = [sum(1 for f in fs[i:j] if f[key] > line) / (j - i) for i, j in zip(cuts, cuts[1:])]
+        v, lo, hi = statistics.median(parts), at(windows, BAND[0]), at(windows, BAND[1])
+        beyond = [i + 1 for i, p in enumerate(parts) if len(parts) > 1 and p > windows[-1]]
+        m = {"value": round(v, 4), "percentile": percentile(windows, v), "band": [round(lo, 4), round(hi, 4)],
+             "outside": v > hi, "above": line, "side": "above the band only", **({"parts_beyond": beyond} if beyond else {})}
+        if v > hi:
+            over = sorted(((f[key], f["words"], s) for f, s in zip(fs, ss) if f[key] > line), key=lambda x: (-x[0], -x[1]))
+            m["heaviest"] = [{"where": rows_of.get(s, where), "count": c, "sentence": s} for c, _, s in over[:HEAVIEST]]
+            outside.append("dense_" + key)
+        metrics["dense_" + key] = m
+    return metrics, outside
+
+
+# The new and rewritten sentences of a round, read as a set. On 2026-11-10 the first pass of a revision opened 0.6%
+# of its new sentences with a link to the sentence before, where the venue's papers do so in about 12%, and it took a
+# script written for the occasion to see it: this audit listed the links a round added and placed the count nowhere.
+# The share of sentences that open with a link (the fingerprint's opening_link, so both audits read a link the same
+# way) and wh-words per 100 words are set beside the venue's documents one by one: median, range, and the percentile
+# of the set among them. Document by document, not pooled, because the spread between papers is what the set is read
+# against. They are hints: a set of sentences is not a document (it has no first sentence of a section, and it is
+# shorter than a paper, so it varies more), neither line is a flag, and neither sets the exit. Fewer than BLOCK_MIN
+# sentences are counted and not placed.
+def new_prose(fresh, venue, chinese=False):
+    """The set, in the language the venue is read in: the others are said to be left out. Wh-words are not counted in
+    Chinese, so a Chinese set has no such line."""
+    sents = [s for s in fresh if is_zh(s) == chinese]
+    n = len(sents)
+    if not n:
+        return None
+    words = sum(features(s)["words"] for s in sents)
+    mine = {"linking_opener_share": sum(1 for s in sents if opening(s)) / n,
+            "wh_per_100w": 100 * sum(len(wh_tokens(s)) for s in sents) / words}
+    if chinese:
+        del mine["wh_per_100w"]
+    out = {"sentences": n, "other_language": len(fresh) - n, "documents": venue["documents"] if venue else 0,
+           "hint_only": True, "metrics": {}}
+    theirs = {}
+    if venue:
+        theirs = {"linking_opener_share": [o / len(d) for o, d in zip(venue["doc_opens"], venue["doc_lengths"])],
+                  "wh_per_100w": [100 * sum(f["wh"]) / sum(d) for f, d in zip(venue["doc_features"], venue["doc_lengths"])]}
+    placed = bool(venue) and n >= BLOCK_MIN
+    for k, v in mine.items():
+        m = {"value": round(v, 4)}
+        if venue:
+            col = sorted(theirs[k])
+            mid = (col[(len(col) - 1) // 2] + col[len(col) // 2]) / 2
+            m.update({"median": round(mid, 4), "range": [round(col[0], 4), round(col[-1], 4)],
+                      "percentile": percentile(col, v) if placed else None})
+        out["metrics"][k] = m
+    if not venue:
+        out["note"] = "no venue to set them beside: give --baseline"
+    elif not placed:
+        out["note"] = f"too few sentences to place among the venue's documents (fewer than {BLOCK_MIN})"
     return out
 
 
@@ -1348,6 +1555,12 @@ def short_ceiling(venue, chinese):
     return at(venue["columns"]["words"], SHORT_PCT) if venue else None if chinese else SHORT_DEFAULT
 
 
+def section_ceiling(venue):
+    """The ceilings for a sentence of a new section: the counts that grow with length at the 98th percentile, adverbs
+    and modifiers at the 90th, the line a revision is held to."""
+    return {k: at(venue["columns"][k], VENUE_PCT if k in BLOCK_DEVICES else BLOCK_PCT) for k in ("words",) + DENSITY}
+
+
 # ---------------------------------------------------------------- judging
 
 def judge(olds, news, venue, forbid=(), block=False):
@@ -1366,7 +1579,10 @@ def judge(olds, news, venue, forbid=(), block=False):
     olds, news = [unlinked(x) for x in olds], [unlinked(x) for x in news]
     fn = summed(news)
     fo = summed(olds) if olds else None
-    flags, added = [], {}
+    # the same sums with every item of a data list counted, to say what folding the lists took away
+    un = {k: sum(unfolded(x)[k] for x in news) for k in ("commas", "prepositions")}
+    uo = {k: sum(unfolded(x)[k] for x in olds) for k in ("commas", "prepositions")}
+    flags, added, folded_away = [], {}, []
     wh_ceiling = at(venue["columns"]["wh"], WH_PCT) if venue else DEFAULT_WH
     if fo:
         if fn["words"] - fo["words"] >= longer:
@@ -1375,6 +1591,9 @@ def judge(olds, news, venue, forbid=(), block=False):
         # A comma that replaces a semicolon or a colon is not added punctuation.
         if fn["commas"] > fo["commas"] and sum(fn[k] for k in punct) > sum(fo[k] for k in punct):
             flags.append("comma")
+        elif un["commas"] > uo["commas"] and (un["commas"] + sum(fn[k] for k in punct[1:])
+                                              > uo["commas"] + sum(fo[k] for k in punct[1:])):
+            folded_away.append("comma")
         for k, name in (("colons", "colon"), ("semicolons", "semicolon"), ("dashes", "dash"),
                         ("parentheses", "parenthesis")):
             if fn[k] > fo[k]:
@@ -1392,6 +1611,8 @@ def judge(olds, news, venue, forbid=(), block=False):
                 added[k] = g
         if fn["prepositions"] - fo["prepositions"] >= MORE_PREPOSITIONS:
             flags.append("prepositions")
+        elif un["prepositions"] - uo["prepositions"] >= MORE_PREPOSITIONS:
+            folded_away.append("prepositions")
         g = gained(olds, news, wh_tokens)
         if g:
             added["wh"] = g
@@ -1403,9 +1624,9 @@ def judge(olds, news, venue, forbid=(), block=False):
             flags.append("merged")
     else:
         for k, name in (("colons", "colon"), ("semicolons", "semicolon"), ("dashes", "dash")):
-            if fn[k] and not block:
+            if fn[k]:
                 flags.append(name)
-        if any(worded_parentheses(s) for s in news) and not block:
+        if any(worded_parentheses(s) for s in news):
             flags.append("parenthesis")
         added = {k: [t for s in news for t in f(s)] for k, f in
                  (("clauses", clause_tokens), ("adverbs", adverb_tokens), ("modifiers", modifier_tokens),
@@ -1420,9 +1641,11 @@ def judge(olds, news, venue, forbid=(), block=False):
         if short:
             flags.append("short")
     pct, dense_hits = {}, set()
-    pct_used = (BLOCK_PCT if block else ADDITION_PCT) if fo is None else VENUE_PCT
+    pct_used = ADDITION_PCT if fo is None else VENUE_PCT
     ceiling = ({k: at(venue["columns"][k], pct_used) for k in ("words",) + DENSITY} if venue
                else default_ceiling(chinese))
+    if venue and block and fo is None:
+        ceiling = section_ceiling(venue)
     # Without a venue, only additions are held to the default ceilings: a revision is already judged against the
     # sentence it replaced.
     if venue or fo is None:
@@ -1437,8 +1660,11 @@ def judge(olds, news, venue, forbid=(), block=False):
             for k in DENSITY:
                 if f1[k] > ceiling[k] and (fo is None or fn[k] > fo[k]):
                     dense_hits.add(k)
+                elif k in un and unfolded(s)[k] > ceiling[k] and (fo is None or un[k] > uo[k]) and k not in folded_away:
+                    folded_away.append(k)
         if dense_hits:
             flags.append("dense_for_venue")
+        folded_away = [k for k in folded_away if k not in dense_hits]
     # A construction the author has ruled out (--forbid): the flag above asks for a reason, this one does not take one.
     forbidden = [name for k, name in FORBIDDABLE if name in forbid and fn[k] > (fo[k] if fo else 0)]
     if forbidden:
@@ -1446,6 +1672,7 @@ def judge(olds, news, venue, forbid=(), block=False):
     return {"old": " ".join(old_text) or None, "new": " ".join(raw_news), "kind": kind, "features_old": fo,
             "features_new": fn, "added": added, "links_added": links_added, "links_added_opening": at_opening,
             "forbidden": forbidden, "dense": sorted(dense_hits), "short": short,
+            "lists": sum(1 for x in raw_news if fold_lists(x) != x), "folded_away": folded_away,
             "lengths": [features(x)["words"] for x in raw_news],
             "venue_percentile": pct,
             "flags": sorted(set(flags), key=flags.index), "pieces": len(news), "olds": len(olds)}
@@ -1470,6 +1697,9 @@ def main():
     ap.add_argument("--base")
     ap.add_argument("--pairs")
     ap.add_argument("--baseline")
+    ap.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                    help="leave out baseline files whose name matches (repeatable): the authors' own papers, which "
+                         "would otherwise be part of the venue their draft is held to")
     ap.add_argument("--venue-cache", help="keep the venue's measured sentences here and reuse them while unchanged")
     ap.add_argument("--carriers", help="patterns (one per line) that a removed sentence must not take with it unflagged")
     ap.add_argument("--ledger", action="append", default=[],
@@ -1519,12 +1749,14 @@ def main():
     draft = [s for ss in target.values() for s in ss] if not a.pairs else []
     dups, copies = duplicated(changes, target, base) if not a.pairs else ({}, [])
     nears = near_repeats(changes, target) if not a.pairs else {}
+    if a.exclude and not a.baseline:
+        die("--exclude names baseline files to leave out; give --baseline")
     # A run with a Chinese sentence in it states the Chinese limits; a run mostly of Chinese sentences reads the
     # venue's Chinese sentences, and its English ones are held to the English default ceilings (and the reverse).
     read = [s for _, olds, news in changes for s in list(olds) + list(news)] + [o for _, o in removed]
     zh_read = sum(1 for s in read if is_zh(s))
     chinese, venue_zh = zh_read > 0, 2 * zh_read > len(read)
-    venue = venue_distribution(fp, a.baseline, a.venue_cache, venue_zh) if a.baseline else None
+    venue = venue_distribution(fp, a.baseline, a.venue_cache, venue_zh, a.exclude) if a.baseline else None
     # New prose is one block in one language: the added sentences in the language the venue is read in.
     sections = new_sections(changes, target if not a.pairs else None, venue_zh, a.new_section) if venue else []
     judged = [x for x in sections if parts_of(len(x[1]), venue)]
@@ -1602,11 +1834,17 @@ def main():
     opened = Counter(t for r in results for t in r.get("links_added_opening", []))
     forbidden = [r for r in results if r.get("forbidden")]
     in_venue = links_in_venue(venue, linked)
-    shaped = block_report(judged, unfit, venue, short_at)
+    # which row of a pairs file a sentence of its section came from
+    rows_of = {s: where for where, olds, news in changes if not olds for s in news} if a.pairs else {}
+    shaped = block_report(judged, unfit, venue, short_at, rows_of)
     limits, english = LIMITS, [s for s in read if not is_zh(s)]
     if chinese:
         limits = zh().LIMITS_SENTENCES + (f"; for the {len(english)} English sentence(s) of this input, " + LIMITS
                                           if english else "")
+    fresh = [s for _, _, news in changes for s in news]
+    hints = new_prose(fresh, venue, venue_zh) if fresh else None
+    with_lists = [r for r in results if r.get("lists")]
+    away = [r for r in results if r.get("folded_away")]
     out = {"schema_version": 2, "compared": compared, "changed": len(results) - removed_flagged, "flagged": len(flagged),
            "ledgers_missing": MISSING_LEDGERS,
            "added_without_venue": unjudged,
@@ -1614,6 +1852,9 @@ def main():
            "links_added_opening": dict(sorted(opened.items())),
            "links_in_venue": in_venue,
            "block": shaped,
+           "new_prose": hints,
+           "folded_lists": {"sentences": len(with_lists), "marks_folded_away": [r["where"] for r in away],
+                            "unflagged": [r["where"] for r in away if not r["flags"]]},
            "short_ceiling": {"value": short_at, "from": (f"venue p{SHORT_PCT}" if venue else "default" if short_at
                                                          else "none without a Chinese venue")},
            "wh_ceiling": ({"value": at(venue["columns"]["wh"], WH_PCT), "from": f"venue p{WH_PCT}",
@@ -1623,11 +1864,11 @@ def main():
                           if english or not chinese else None),   # wh-words are not counted in Chinese
            "forbid": sorted(set(a.forbid)), "forbidden": len(forbidden),
            "venue": ({"documents": venue["documents"], "sentences": venue["sentences"],
+                      "excluded": venue["excluded"], "exclude_patterns": list(a.exclude),
                       "p90": {k: at(venue["columns"][k], VENUE_PCT) for k in ("words",) + DENSITY},
                       "p75": {k: at(venue["columns"][k], ADDITION_PCT) for k in ("words",) + DENSITY},
-                      "new_section_held_to": ({"pct": BLOCK_PCT,
-                                               **{k: at(venue["columns"][k], BLOCK_PCT) for k in ("words",) + DENSITY}}
-                                              if judged else None)}
+                      "new_section_held_to": ({"pct": BLOCK_PCT, "device_pct": VENUE_PCT, "devices": list(BLOCK_DEVICES),
+                                               **section_ceiling(venue)} if judged else None)}
                      if venue else None),
            "limits": limits, "acceptance": ACCEPTANCE,
            "verdicts": verdict_table(results) if verdicts else None,
@@ -1653,7 +1894,9 @@ def main():
               f"{kinds['merged']} merged, {kinds['added']} added); removed without a successor: {len(removed)}, "
               f"{removed_flagged} of them carrying something; flagged: {len(flagged)}")
         if venue:
-            print(f"venue: {venue['sentences']} sentences from {venue['documents']} documents; p90 "
+            print(f"venue: {venue['sentences']} sentences from {venue['documents']} documents"
+                  + (f" ({len(venue['excluded'])} excluded: {', '.join(venue['excluded'])})" if venue["excluded"] else
+                     f" (--exclude {' '.join(a.exclude)} matched no file)" if a.exclude else "") + "; p90 "
                   + ", ".join(f"{k} {v}" for k, v in out["venue"]["p90"].items())
                   + f"; added sentences held to p{ADDITION_PCT} "
                   + ", ".join(f"{k} {v}" for k, v in out["venue"]["p75"].items()))
@@ -1665,14 +1908,26 @@ def main():
             print(f"{unjudged} added sentence(s) held to default ceilings, not to a venue: give --baseline "
                   + "(" + ", ".join(f"{k} {v}" for k, v in DEFAULT_CEILING.items()) + ")")
         for x in (shaped or {}).get("sections", []):
-            held = ", ".join(f"{k} {v}" for k, v in out["venue"]["new_section_held_to"].items() if k != "pct")
+            held = ", ".join(f"{k} {v}" for k, v in section_ceiling(venue).items())
             print(f"new section in {x['where']}, {x['sentences']} added sentences from \"{x['begins']} ...\": each held "
-                  f"to the venue's p{BLOCK_PCT} ({held}), punctuation left to the fingerprint audit; its shape"
+                  f"to the venue's p{BLOCK_PCT}, {' and '.join(BLOCK_DEVICES)} to its p{VENUE_PCT} ({held}), a colon, semicolon, "
+                  "dash or worded parenthesis flagged as in any added sentence; its shape"
                   + (f", in {x['parts']} parts," if x["parts"] > 1 else "") + f" against {x['windows']} windows of as "
                   f"many sentences from {x['documents']} venue documents:")
             for k, m in x["metrics"].items():
+                if k.startswith("dense_"):
+                    continue
                 print(f"  {k} {m['value']}" + (f" (percentile {m['percentile']}, band {m['band'][0]}-{m['band'][1]})"
                                                + ("  OUTSIDE" if m["outside"] else "") if "band" in m else f" ({m['note']})"))
+            dense = {k: m for k, m in x["metrics"].items() if k.startswith("dense_")}
+            if dense:
+                print(f"  share of its sentences above the venue's p{VENUE_PCT}, lists of numbers or names folded to one "
+                      "item (outside only above the band):")
+            for k, m in dense.items():
+                print(f"    {k[6:]} more than {m['above']}: {m['value']} (percentile {m['percentile']}, band up to "
+                      f"{m['band'][1]})" + ("  OUTSIDE" if m["outside"] else ""))
+                for h in m.get("heaviest", []):
+                    print(f"      read first [{h['where']}] ({k[6:]} {h['count']}): {h['sentence']}")
         for x in (shaped or {}).get("sections", []):
             for k, m in x["metrics"].items():
                 if m.get("parts_beyond"):
@@ -1739,6 +1994,26 @@ def main():
                 print(f"  no venue document uses '{k}'" + (f"; its {x['type']} links there: "
                       + ", ".join(f"{g} ({c} of {in_venue['documents']})" for g, c in x["venue_uses"].items())
                       if x["venue_uses"] else ""))
+        fl = out["folded_lists"]
+        if fl["sentences"]:
+            print(f"\nlists of numbers or names folded to one item before commas and prepositions were counted: in "
+                  f"{fl['sentences']} sentence(s); over a line only with the list counted item by item, not flagged for "
+                  f"it: {len(fl['marks_folded_away'])}" + (f" ({', '.join(fl['marks_folded_away'])})"
+                                                           if fl["marks_folded_away"] else ""))
+        if hints:
+            print(f"\nthe {hints['sentences']} new and rewritten sentences as a set, a hint, not acceptance and not a "
+                  "flag" + (f" (beside {hints['documents']} venue documents, each whole)" if venue else "") + ":")
+            for k, label in (("linking_opener_share", "linking opener share"), ("wh_per_100w", "wh-words per 100 words")):
+                m = hints["metrics"].get(k)
+                if not m:
+                    continue
+                print(f"  {label:<24}{m['value']:>8.3f}" + (
+                    f"   venue median {m['median']:.3f}, range {m['range'][0]:.3f}-{m['range'][1]:.3f}"
+                    + (f", percentile {m['percentile']}" if m["percentile"] is not None else "") if "median" in m else ""))
+            if hints.get("note"):
+                print(f"  {hints['note']}")
+            if hints["other_language"]:
+                print(f"  {hints['other_language']} sentence(s) in the other language are not in the set")
         if MISSING_LEDGERS:
             print(f"\nclaim ledger not found, so edits to bound sentences were not named: {', '.join(MISSING_LEDGERS)}")
         print(f"\n{limits}")

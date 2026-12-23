@@ -387,22 +387,55 @@ writes nothing. Nothing to examine exits 2.
 
    A new section is not a set of rewrites. With a venue corpus, 25 added
    sentences or more that follow one another in one file are read as a new
-   section: each is held only to the venue's 98th percentile, and the
-   section's long-sentence share, short-sentence share and length lag-1 are
-   set against windows of as many sentences in the venue (`block`), a long
-   section in parts of at most 50: the middle of the parts is what
-   counts, and one part beyond everything in the venue is only named. A run may keep one old
+   section. Each is held to the venue's 98th percentile for words, clauses,
+   commas and prepositions (the counts that grow with length) and to its 90th
+   for adverbs and modifiers, and a colon, semicolon, dash or worded
+   parenthesis is flagged as in any added sentence. The section's
+   long-sentence share, short-sentence share and length lag-1 are set against
+   windows of as many sentences in the venue (`block`), a long section in
+   parts of at most 50: the middle of the parts is what counts, and one part
+   beyond everything in the venue is only named. A run may keep one old
    sentence for every 10 new ones. Sentences slipped in here and there are
    judged one by one however many they are. So are those of a section that
    fewer than 5 venue documents are long enough to compare with; the report
    says so. A `--pairs` file does not say where its rows stand: add
-   `--new-section` when they are one section in reading order. Held one by one to the 75th, every sentence of a new
-   section stays under it and the section ends with no long sentence; judged
-   that way, 59% of published sentences were flagged. Punctuation in new prose
-   is the fingerprint audit's to measure; `--forbid` still applies to each
-   sentence. A split that cuts out a piece below the venue's 10th percentile
-   of length is flagged `short`; a sentence compressed whole is not, since a
-   plainer rewrite is what this audit is meant to let through.
+   `--new-section` when they are one section in reading order.
+
+   Held one by one to the 75th, every sentence of a new section stays under
+   it and the section ends with no long sentence; judged that way, 59% of
+   published sentences were flagged. The punctuation flags stay per sentence
+   because the fingerprint audit's rate per 1,000 words does not move for one
+   sentence among hundreds; `--forbid` still makes them final. Published
+   sentences carry these marks too: inside a section about one published
+   sentence in three has some flag, so read a flag there as a prompt. A split
+   that cuts out a piece below the venue's 10th percentile of length is
+   flagged `short`; a sentence compressed whole is not, since a plainer
+   rewrite is what this audit is meant to let through.
+
+   A section can be dense in every sentence and carry no flag at the 98th
+   percentile, so its density is read whole too: for clauses, commas,
+   prepositions, adverbs and modifiers, the share of its sentences above the
+   venue's 90th percentile is set against the same windows, in the same parts
+   (`block.metrics.dense_<feature>`). Above the band the section is outside,
+   and the ten sentences that carry most of that feature are listed to be read
+   first. Held to 10 papers or more of its own venue, a published stretch is
+   outside on some density feature in 5-12% of cases at 30 to 50 sentences and
+   up to 6% at 100 to 200; held to 5, in up to 18%. Outside is a reason to
+   read those sentences, not a verdict.
+
+   A list of numbers, formulas or model names ("0.61 on A-7B, 0.28 on B-9B
+   and 0.55 on C-27B") is one item: it is folded to its first item before
+   commas and prepositions are counted, in the draft and in the venue, and its
+   words still count. Sentences that would have been over a line only for
+   such a list are named in `folded_lists` and are not flagged for it.
+
+   The run also reads the new and rewritten sentences as a set (`new_prose`):
+   the share that open with a link to the sentence before, and wh-words per
+   100 words, each beside the venue's documents one by one (median, range,
+   percentile). These two lines are hints: they never set the exit, and a set
+   of fewer than 25 sentences is counted but not placed. `--exclude GLOB`
+   (repeatable) leaves the authors' own papers out of the venue, as in the
+   fingerprint audit.
 
    A draft that keeps placeholders in the LaTeX (`\SLOT{...}` or any macro
    the author uses for text still to be written) is read with
@@ -422,8 +455,9 @@ writes nothing. Nothing to examine exits 2.
    uncalibrated for Chinese; `--baseline` needs a Chinese corpus. Of the measures
    above, `--forbid`, opening links, a block of new prose (long at 56 characters)
    and `--skip-command` work on Chinese; `wh` is not counted, and `short` needs a
-   Chinese corpus. The `limits` line says what is and is not measured; quote it
-   with the results.
+   Chinese corpus. A list of numbers or names in Chinese is not folded: each ，
+   and 、 in it counts. The `limits` line says what is and is not measured;
+   quote it with the results.
 
    Keep the file after the author has read it, with two more columns:
    `verdict` (accepted, or rejected; revised counts as rejected; empty while
@@ -438,11 +472,9 @@ writes nothing. Nothing to examine exits 2.
    is read as a whole; the run record and the summary name that base. A
    flagged sentence keeps the base where it was until the sentence is fixed,
    or until the author accepts it, by a row in the accepted-rewrites ledger or
-   by moving `draft.base_ref` forward. A committed punctuation flag also stays when prose
-   written after it makes the sentence part of a new section; any edit to the sentence itself clears
-   it there. A section outside the
-   venue's range holds the turn like a flagged sentence and has a key of its
-   own to accept. The loop takes the author's rules from the workspace, not
+   by moving `draft.base_ref` forward. A section outside the venue's range, in
+   shape or in density, holds the turn like a flagged sentence and has a key
+   of its own to accept. The loop takes the author's rules from the workspace, not
    from a command line: `draft.forbid` (a list of `semicolon`, `colon`,
    `dash`) and `draft.skip_commands` (macro names). A ledger row does not
    clear `forbidden`.
