@@ -252,8 +252,9 @@ writes nothing. Nothing to examine exits 2.
    Sentence openings are reported by what they link: contrast, addition,
    cause, sequence (First, Then, More recently), example, comparison
    (Unlike X,) and summary, each as a share of sentences, with the most
-   sentences in a row that open with no link. That run is set against
-   stretches of the same length in each baseline document, never against
+   sentences in a row that open with no link. That run is set against the
+   middle 95% of stretches of the same length, as many from each baseline
+   document, never against
    whole papers, and a paragraph read on its own still gets it. A
    related-work section is best set against published related-work sections,
    which run 300-1,300 words: pass `--min-words 200`. Most of them have
@@ -375,10 +376,15 @@ writes nothing. Nothing to examine exits 2.
    another.
 
    A new section is not a set of rewrites. With a venue corpus, 25 added
-   sentences or more are read as new prose: each is held only to the venue's
-   98th percentile, and the block's long-sentence share, short-sentence share
-   and length lag-1 are set against windows of as many sentences in the
-   venue (`block`). Held one by one to the 75th, every sentence of a new
+   sentences or more that follow one another in one file are read as a new
+   section: each is held only to the venue's 98th percentile, and the
+   section's long-sentence share, short-sentence share and length lag-1 are
+   set against windows of as many sentences in the venue (`block`), a long
+   section in parts of at most 100. Sentences slipped in here and there are
+   judged one by one however many they are. So are those of a section that
+   fewer than 5 venue documents are long enough to compare with; the report
+   says so. A `--pairs` file does not say where its rows stand: add
+   `--new-section` when they are one section in reading order. Held one by one to the 75th, every sentence of a new
    section stays under it and the section ends with no long sentence; judged
    that way, 59% of published sentences were flagged. Punctuation in new prose
    is the fingerprint audit's to measure; `--forbid` still applies to each
@@ -419,7 +425,14 @@ writes nothing. Nothing to examine exits 2.
    the last commit at which it flagged nothing, so a round of several commits
    is read as a whole; the run record and the summary name that base. A
    flagged sentence keeps the base where it was until the sentence is fixed,
-   or until the author accepts it by moving `draft.base_ref` forward.
+   or until the author accepts it, by a row in the accepted-rewrites ledger or
+   by moving `draft.base_ref` forward. A flag also stays when prose written
+   after it makes the sentence part of a new section. A section outside the
+   venue's range holds the turn like a flagged sentence and has a key of its
+   own to accept. The loop takes the author's rules from the workspace, not
+   from a command line: `draft.forbid` (a list of `semicolon`, `colon`,
+   `dash`) and `draft.skip_commands` (macro names). A ledger row does not
+   clear `forbidden`.
 
    **G2b. Words against the venue's words**
 
@@ -442,7 +455,10 @@ writes nothing. Nothing to examine exits 2.
    are listed as a hint. Every text is read without its reference list, and
    the report says how many documents had no reference heading to cut. The
    counts say what the venue does; a term the field has no other word for
-   stays. The spelling pairs and stock phrases are English: a Chinese draft
+   stays. Give the main `.tex` file or the directory: a file's `\input`s are
+   read with it, and one not found is named, with exit 2 when nothing else was
+   reported. A venue with no spelling majority leaves spelling uncompared, and
+   the report says so. The spelling pairs and stock phrases are English: a Chinese draft
    is refused (exit 2), not passed.
 
    **G3. Topic and contribution type against the venue (before choosing it)**

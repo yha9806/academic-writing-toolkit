@@ -119,7 +119,7 @@ are five characters, a 31-word ceiling is 50); none is calibrated for Chinese. W
 are mostly Chinese is held to the corpus's Chinese sentences only (a corpus with too few of them is refused), and a
 sentence in the run's other language to that language's default ceilings; an English run reads the corpus exactly as
 before. Where a Chinese line is wrapped, and whether there is a space between Chinese and Latin, is not a change.
-Wh-words are not counted in Chinese. A block of new prose is counted, and its shape read, on the added sentences in
+Wh-words are not counted in Chinese. A new section is counted, and its shape read, on the added sentences in
 the venue's language, a long Chinese sentence being 56 characters (35 words); a split's short piece is flagged only
 against a Chinese venue, whose 10th percentile is measured, never against a converted default.
 The limits line then says what the Chinese reading measures and what it does not. Text with no Han character never
@@ -135,6 +135,7 @@ import difflib
 import importlib.util
 import json
 import re
+import statistics
 import sys
 from collections import Counter
 from pathlib import Path
@@ -265,7 +266,17 @@ ADDITION_PCT = 75   # an added sentence has nothing to be compared with, so it i
 # placed among windows of the same number of sentences in every venue document (every fifth start) and outside
 # when beyond the 2.5th-97.5th percentile band. Against whole papers instead of windows, 13 of 16 published chunks
 # were outside on something; against windows, 2 of 16. --forbid and wh still apply sentence by sentence.
+# A new section is a run: added sentences that follow one another in one file, with at most SECTION_GAP revised ones
+# between two of them (a sentence of a rewritten section can pair up with an old one) and never an unchanged one.
+# Counting additions anywhere made the 25th sentence slipped in somewhere clear the flags of the other 24.
+# A section is read in parts of at most PART_MAX sentences, each part's size being one that MIN_VENUE_DOCUMENTS venue
+# documents reach, and placed by the median of its parts: few documents hold a window of 200 sentences, and against
+# those few 31% of published 200-sentence stretches were outside a 16-paper corpus of their own journal. A section no
+# such window fits is not judged as one, and its sentences keep the 75th percentile and their punctuation flags.
 BLOCK_MIN = 25
+SECTION_GAP = 2
+PART_MAX = 100
+VENUE_WORDS = (5, 120)   # the venue's sentences are read between these lengths, and so are a new section's
 BLOCK_PCT = 98
 LONG_WORDS = 35
 WINDOW_STEP = 5
@@ -1111,7 +1122,7 @@ def venue_distribution(fp, baseline, cache=None, chinese=False):
 def _venue_columns(fp, baseline, cache, chinese, key):
     docs = fp.collect(Path(baseline)) if not chinese else _chinese_documents(fp, Path(baseline))
     kept, sents, link_docs, doc_lengths = 0, [], Counter(), []
-    lo, hi = (zh().zh_units(5), zh().zh_units(120)) if chinese else (5, 120)
+    lo, hi = venue_range(chinese)
     for _, text, _ in docs:
         if not chinese and hasattr(fp, "word_share") and fp.word_share(text) < getattr(fp, "MIN_WORD_SHARE", 0.3):
             continue
@@ -1149,17 +1160,81 @@ def shape(lengths, short_at, long_at):
             "lag1": (sum((lengths[i] - mean) * (lengths[i + 1] - mean) for i in range(n - 1)) / den) if den else None}
 
 
+def venue_range(chinese):
+    return tuple(zh().zh_units(n) for n in VENUE_WORDS) if chinese else VENUE_WORDS
+
+
+def new_sections(changes, target, venue_zh, declared=False):
+    """[(file, [sentence, ...])]: the runs of BLOCK_MIN added sentences or more, in the venue's language. A pairs file
+    says nothing about position, so its additions are one section only when the caller declares it."""
+    lo, hi = venue_range(venue_zh)
+    fits = lambda s: is_zh(s) == venue_zh and lo <= features(s)["words"] <= hi   # noqa: E731
+    if target is None:
+        run = [s for _, olds, news in changes if not olds for s in news if is_zh(s) == venue_zh if fits(s)]
+        return [("pairs", run)] if declared and len(run) >= BLOCK_MIN else []
+    added = {(f, s) for f, olds, news in changes if not olds for s in news}
+    revised = {(f, s) for f, olds, news in changes if olds for s in news}
+    out = []
+    for f, ss in target.items():
+        run, gap = [], 0
+        for s in ss + [None]:
+            if s is not None and (f, s) in added:
+                gap = 0
+                if fits(s):
+                    run.append(s)
+                continue
+            gap += 1
+            if s is not None and (f, s) in revised and gap <= SECTION_GAP:
+                continue
+            if len(run) >= BLOCK_MIN:
+                out.append((f, run))
+            run, gap = [], 0
+    return out
+
+
+def parts_of(n, venue):
+    """How many parts a section of n sentences is read in, or None when no part of BLOCK_MIN or more has windows in
+    MIN_VENUE_DOCUMENTS venue documents."""
+    k = -(-n // PART_MAX)
+    while n // k >= BLOCK_MIN:
+        if sum(1 for d in venue["doc_lengths"] if len(d) >= n // k) >= MIN_VENUE_DOCUMENTS:
+            return k
+        k += 1
+    return None
+
+
+def block_report(judged, unjudged, venue, short_at):
+    """The new sections together: every section's shape, and what is outside in any. metrics are those of the first
+    section outside, else of the longest."""
+    if not judged and not unjudged:
+        return None
+    rows = []
+    for f, ss in judged:
+        rows.append({"where": f, "begins": " ".join(ss[0].split()[:8]) if not is_zh(ss[0]) else ss[0][:16],
+                     "text": " ".join(ss), **block_shape([features(s)["words"] for s in ss], venue, short_at)})
+    lead = next((r for r in rows if r["outside"]), max(rows, key=lambda r: r["sentences"]) if rows else None)
+    return {"sentences": sum(r["sentences"] for r in rows), "per_sentence_pct": BLOCK_PCT,
+            "metrics": lead["metrics"] if lead else {},
+            "outside": sorted({k for r in rows for k in r["outside"]}), "sections": rows,
+            "not_judged": [{"where": f, "sentences": len(ss),
+                            "note": f"fewer than {MIN_VENUE_DOCUMENTS} venue documents are long enough to compare a "
+                                    "section with, so its sentences were judged one by one"} for f, ss in unjudged]}
+
+
 def block_shape(lengths, venue, short_at):
-    """The added sentences' shape among windows of as many sentences in each venue document."""
-    n = len(lengths)
+    """A new section's shape among windows of as many sentences in each venue document; a long section is cut into
+    equal parts and placed by their median."""
+    k = parts_of(len(lengths), venue)
+    n = len(lengths) // k
     long_at = zh().zh_units(LONG_WORDS) if venue.get("language") == "zh" else LONG_WORDS
     windows = [shape(d[i:i + n], short_at, long_at) for d in venue["doc_lengths"] for i in range(0, len(d) - n + 1, WINDOW_STEP)]
-    out = {"sentences": n, "per_sentence_pct": BLOCK_PCT, "windows": len(windows), "metrics": {}, "outside": []}
-    if not windows:
-        out["note"] = f"no venue document has {n} sentences, so the block's shape was not judged"
-        return out
-    mine = shape(lengths, short_at, long_at)
-    for k, v in mine.items():
+    out = {"sentences": len(lengths), "parts": k, "windows": len(windows),
+           "documents": sum(1 for d in venue["doc_lengths"] if len(d) >= n), "metrics": {}, "outside": []}
+    cuts = [i * len(lengths) // k for i in range(k + 1)]
+    parts = [shape(lengths[i:j], short_at, long_at) for i, j in zip(cuts, cuts[1:])]
+    for k in parts[0]:
+        got = [p[k] for p in parts if p[k] is not None]
+        v = statistics.median(got) if got else None
         col = sorted(w[k] for w in windows if w[k] is not None)
         if v is None or not col:
             out["metrics"][k] = {"value": v, "note": "not computed (every length the same)" if v is None else "no windows"}
@@ -1258,7 +1333,7 @@ def judge(olds, news, venue, forbid=(), block=False):
             else "merged" if len(olds) > 1 else "revised")
     chinese = any(is_zh(x) for x in list(olds) + list(news))
     if venue and venue.get("language", "en") != ("zh" if chinese else "en"):
-        venue, block = None, False   # a venue read in the other language measures another unit
+        venue = None   # a venue read in the other language measures another unit
     short_at = short_ceiling(venue, chinese)
     longer = zh().zh_units(LONGER_WORDS) if chinese else LONGER_WORDS
     raw_news, old_text = news, olds
@@ -1379,6 +1454,9 @@ def main():
     ap.add_argument("--forbid", action="append", default=[], choices=[n for _, n in FORBIDDABLE],
                     help="a construction the author has ruled out (repeatable): a sentence that gains one is flagged "
                          "forbidden, which a reason to keep it does not clear")
+    ap.add_argument("--new-section", action="store_true",
+                    help=f"with --pairs: the added rows are one new section in reading order, so {BLOCK_MIN} or more are "
+                         "judged as a whole against the venue (--target with --base sees where they stand)")
     ap.add_argument("--skip-command", action="append", default=[], metavar="NAME",
                     help="in .tex, drop \\NAME and its arguments before reading (repeatable): a placeholder macro")
     ap.add_argument("--json", action="store_true")
@@ -1425,13 +1503,17 @@ def main():
     chinese, venue_zh = zh_read > 0, 2 * zh_read > len(read)
     venue = venue_distribution(fp, a.baseline, a.venue_cache, venue_zh) if a.baseline else None
     # New prose is one block in one language: the added sentences in the language the venue is read in.
-    new_prose = [s for _, olds, news in changes if not olds for s in news if is_zh(s) == venue_zh]
-    block = bool(venue) and len(new_prose) >= BLOCK_MIN
+    sections = new_sections(changes, target if not a.pairs else None, venue_zh, a.new_section) if venue else []
+    judged = [x for x in sections if parts_of(len(x[1]), venue)]
+    unfit = [x for x in sections if not parts_of(len(x[1]), venue)]
+    in_section = {(f, s) for f, ss in judged for s in ss}
+    additions = sum(1 for _, olds, news in changes if not olds for s in news)
     short_at = short_ceiling(venue, venue_zh)
     results = []
     for where, olds, news in changes:
+        block = not olds and all((where if not a.pairs else "pairs", s) in in_section for s in news)
         r = judge(olds, news, venue, a.forbid, block)
-        r["where"] = where
+        r["where"], r["new_section"] = where, block
         found = shares_elsewhere(olds, news, draft) if draft else []
         if found:
             r["flags"].append("count_elsewhere")
@@ -1497,7 +1579,7 @@ def main():
     opened = Counter(t for r in results for t in r.get("links_added_opening", []))
     forbidden = [r for r in results if r.get("forbidden")]
     in_venue = links_in_venue(venue, linked)
-    shaped = block_shape([features(s)["words"] for s in new_prose], venue, short_at) if block else None
+    shaped = block_report(judged, unfit, venue, short_at)
     limits, english = LIMITS, [s for s in read if not is_zh(s)]
     if chinese:
         limits = zh().LIMITS_SENTENCES + (f"; for the {len(english)} English sentence(s) of this input, " + LIMITS
@@ -1520,9 +1602,9 @@ def main():
            "venue": ({"documents": venue["documents"], "sentences": venue["sentences"],
                       "p90": {k: at(venue["columns"][k], VENUE_PCT) for k in ("words",) + DENSITY},
                       "p75": {k: at(venue["columns"][k], ADDITION_PCT) for k in ("words",) + DENSITY},
-                      "added_held_to": {"pct": BLOCK_PCT if block else ADDITION_PCT,
-                                        **{k: at(venue["columns"][k], BLOCK_PCT if block else ADDITION_PCT)
-                                           for k in ("words",) + DENSITY}}}
+                      "new_section_held_to": ({"pct": BLOCK_PCT,
+                                               **{k: at(venue["columns"][k], BLOCK_PCT) for k in ("words",) + DENSITY}}
+                                              if judged else None)}
                      if venue else None),
            "limits": limits, "acceptance": ACCEPTANCE,
            "verdicts": verdict_table(results) if verdicts else None,
@@ -1550,8 +1632,8 @@ def main():
         if venue:
             print(f"venue: {venue['sentences']} sentences from {venue['documents']} documents; p90 "
                   + ", ".join(f"{k} {v}" for k, v in out["venue"]["p90"].items())
-                  + f"; added sentences held to p{out['venue']['added_held_to']['pct']} "
-                  + ", ".join(f"{k} {v}" for k, v in out["venue"]["added_held_to"].items() if k != "pct"))
+                  + f"; added sentences held to p{ADDITION_PCT} "
+                  + ", ".join(f"{k} {v}" for k, v in out["venue"]["p75"].items()))
         elif unjudged and chinese:
             print(f"{unjudged} added sentence(s) held to default ceilings, not to a venue, converted to characters and "
                   "uncalibrated for Chinese: give --baseline with a Chinese corpus ("
@@ -1559,18 +1641,21 @@ def main():
         elif unjudged:
             print(f"{unjudged} added sentence(s) held to default ceilings, not to a venue: give --baseline "
                   + "(" + ", ".join(f"{k} {v}" for k, v in DEFAULT_CEILING.items()) + ")")
-        if shaped:
-            print(f"{shaped['sentences']} added sentences read as new prose: each held to the venue's p{BLOCK_PCT}, "
-                  "punctuation left to the fingerprint audit; the block's shape against "
-                  f"{shaped['windows']} windows of as many venue sentences:")
-            for k, m in shaped["metrics"].items():
+        for x in (shaped or {}).get("sections", []):
+            held = ", ".join(f"{k} {v}" for k, v in out["venue"]["new_section_held_to"].items() if k != "pct")
+            print(f"new section in {x['where']}, {x['sentences']} added sentences from \"{x['begins']} ...\": each held "
+                  f"to the venue's p{BLOCK_PCT} ({held}), punctuation left to the fingerprint audit; its shape"
+                  + (f", in {x['parts']} parts," if x["parts"] > 1 else "") + f" against {x['windows']} windows of as "
+                  f"many sentences from {x['documents']} venue documents:")
+            for k, m in x["metrics"].items():
                 print(f"  {k} {m['value']}" + (f" (percentile {m['percentile']}, band {m['band'][0]}-{m['band'][1]})"
                                                + ("  OUTSIDE" if m["outside"] else "") if "band" in m else f" ({m['note']})"))
-            if shaped.get("note"):
-                print(f"  {shaped['note']}")
-        elif not venue and len(new_prose) >= BLOCK_MIN:
-            print(f"{len(new_prose)} added sentences: with --baseline they are read as new prose and judged as a block, "
-                  "not one by one against default ceilings")
+        for x in (shaped or {}).get("not_judged", []):
+            print(f"new section in {x['where']}, {x['sentences']} added sentences: {x['note']}")
+        if not sections and additions >= BLOCK_MIN and (a.pairs or not venue):
+            print(f"{additions} added sentences judged one by one: "
+                  + ("a new section is judged as a whole with --baseline" if not venue else
+                     "if they are one new section in reading order, say so with --new-section"))
         wc = out["wh_ceiling"]
         if wc:
             print(f"wh-words (what, where, whether, which, who, how, why, when ...): a sentence with more than "

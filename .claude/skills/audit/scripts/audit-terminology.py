@@ -32,9 +32,15 @@ What it reports, each with the number of venue documents that use the form, and 
 Every text is read without its reference list: everything after the last line that holds only References,
 Bibliography or Works Cited (a Markdown heading or \\section{References} too), unless that line comes before 30% of
 the text. Without the cut, counting phrases in a corpus returned author and venue names first. The report says how
-many documents had no such heading and were counted whole. A PDF is read with pdftotext, keeping the hyphen of a
-word broken across lines, so that a hyphenated compound is not read as closed. A venue or domain document under 400
-words, or one whose text is mostly not words, is set aside and counted.
+many documents had no such heading and were counted whole. A PDF is read with pdftotext -raw, which keeps the hyphen
+of a word broken across lines; the word is then read the way the same document writes it unbroken, and closed when it
+never does. Ligatures and curly apostrophes are read as plain letters and apostrophes. What a reader does not see as
+words is left out: file names, addresses, colour names, bibliography files, code and citation keys. A venue or domain
+document under 400 words, or one whose text is mostly not words, is set aside and counted.
+
+A .tex file given as the target is read with the files it \\input's or \\include's. One that cannot be found is named, and
+a run that found nothing without it exits 2: it did not read the whole draft. When as many venue documents spell the
+British way as the American, or none shows either, the report says that spelling was not compared.
 
 The counts are document counts: "0 of 16" means no venue document holds the form outside its reference list.
 They say what the venue does, not what is right; a term the field has no other word for stays.
@@ -44,8 +50,8 @@ phrases are English, so nothing in it would be compared, and "nothing reported" 
 sentence in an English draft is left out of the linking words.
 
 Exit: 0 nothing reported; 1 something reported; 2 nothing to read (no prose in the target, a Chinese draft, fewer
-venue documents than --min-baseline, a --families or --phrases file that is missing or empty) or an argument it does
-not recognise.
+venue documents than --min-baseline, a --families or --phrases file that is missing or empty), nothing reported while
+an \\input file of the target was not found, or an argument it does not recognise.
 """
 import argparse
 import csv
@@ -55,6 +61,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -107,7 +114,8 @@ WORDS = {"artefact": "artifact", "artefacts": "artifacts", "artefactual": "artif
 WORDS_US = {v: k for k, v in WORDS.items()}
 # -ise / -isation and -yse are British only where the -ize / -yze spelling of the same word is also met somewhere in
 # what was read (the draft, the venue or --domain): "precise", "promise" and "pairwise" have none. The same holds the
-# other way round. Words built on "size" are left out (resize, oversize).
+# other way round. Words built on "size" are left out (resize, oversized), and only those: emphasize is not one.
+SIZED = re.compile(r"^(?:re|over|under|out|up|down|mid|super|cap)?siz(?:e|es|ed|ing|er|ers|able)$")
 ISE = re.compile(r"^([a-z]{4,}?)is(e|es|ed|ing|er|ers|ation|ations|able)$")
 IZE = re.compile(r"^([a-z]{4,}?)iz(e|es|ed|ing|er|ers|ation|ations|able)$")
 YSE = re.compile(r"^([a-z]{3,}?)ys(e|es|ed|ing|er|ers)$")
@@ -145,7 +153,9 @@ def spelling(w, vocab):
             got = listed(w[len(p):])
             if got:
                 return got[0], p + got[1]
-    if "size" in w or w.endswith("wise"):
+    # "analyses" is the plural of "analysis" in both varieties, and far more often that than a British verb; so are
+    # catalyses, paralyses, dialyses. Without a parser the form is no evidence.
+    if SIZED.match(w) or w.endswith(("wise", "yses")):
         return None
     for pat, kind, mid in ((ISE, "british", "iz"), (IZE, "american", "is"), (YSE, "british", "yz"),
                            (YZE, "american", "ys")):
@@ -206,18 +216,80 @@ def pdf_text(path):
     if not shutil.which("pdftotext"):
         return None
     try:
-        out = subprocess.run(["pdftotext", "-q", str(path), "-"], capture_output=True, text=True, timeout=120)
+        out = subprocess.run(["pdftotext", "-q", "-raw", str(path), "-"], capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.SubprocessError):
         return None
-    return re.sub(r"-\n\s*", "-", out.stdout) if out.stdout else None
+    return join_broken(plain(out.stdout)) if out.stdout else None
 
 
-def read(path, fp, gate):
-    """(the prose a reader sees without the reference list, one space between words; whether a list was cut)."""
+PLAIN = str.maketrans({"\u2019": "'", "\u2018": "'", "\u2010": "-", "\u2011": "-", "\u00ad": "-"})
+BROKEN = re.compile(r"([A-Za-z]+)-[^\S\n]*\n\s*([A-Za-z]+)")
+
+
+def plain(text):
+    """Ligatures, curly apostrophes and typographic hyphens as the letters and signs a draft is typed with."""
+    return unicodedata.normalize("NFKC", text).translate(PLAIN)
+
+
+def join_broken(text):
+    """A word broken at a line end, as the document writes it elsewhere: hyphenated when that form is the commoner one
+    there, else closed. Without the hyphen a "time-/lapse" was a second way of writing "time-lapse"."""
+    rest = BROKEN.sub(" ", text).lower()
+    closed, hyphened = Counter(re.findall(r"[a-z]+", rest)), Counter(re.findall(r"[a-z]+-[a-z]+", rest))
+
+    def one(m):
+        a, b = m.group(1), m.group(2)
+        keep = hyphened[f"{a}-{b}".lower()] > closed[(a + b).lower()]
+        return a + ("-" if keep else "") + b
+    return BROKEN.sub(one, text)
+
+
+# What the page does not show as words. A file called colour.png or xcolor's own "gray" is not the draft's spelling.
+_OPT = r"\s*(?:\[[^\]]*\]\s*)*"
+_ARG = r"\{[^{}]*\}"
+TEX_UNSEEN = re.compile(
+    r"\\(?:includegraphics|includepdf|includesvg|url|path|nolinkurl|bibliography|bibliographystyle|addbibresource|input|include|"
+    r"subfile|graphicspath|usepackage|lstinputlisting|hypersetup|color|cellcolor|rowcolor|columncolor|pagecolor|"
+    r"href|textcolor|colorbox|hyperref)\*?" + _OPT + _ARG
+    + r"|\\(?:definecolor" + _OPT + _ARG + r"\s*" + _ARG + r"\s*" + _ARG + r"|fcolorbox" + _OPT + _ARG + r"\s*" + _ARG + ")")
+MD_UNSEEN = re.compile(r"(?s:```.*?```)|`[^`\n]*`|(?<=\])\([^()\s]*(?:\s+\"[^\"]*\")?\)|(?m:^\s*\[[^\]]+\]:.*$)|"
+                       r"(?<![\w])-?@[\w:.#$%&+?<>~/-]*\w")
+ADDRESS = re.compile(r"(?:https?://|www\.)[^\s<>\"{}|\\^`]+|[\w.+-]+@[\w-]+\.[\w.]+")
+INPUTS = re.compile(r"\\(?:input|include|subfile)\s*\{([^{}]+)\}|\\input\s+([^\s{}\\]+)")
+
+
+def with_inputs(path, missing, seen=None, root=None):
+    """The LaTeX of path with the files it reads in their places. LaTeX looks from the main file's folder."""
+    seen, root = seen or {path.resolve()}, root or path.parent
+    text = re.sub(r"(?<!\\)%.*", "", path.read_text(encoding="utf-8", errors="replace"))
+
+    def one(m):
+        name = (m.group(1) or m.group(2)).strip()
+        for base in (root, path.parent):
+            for f in (base / name, base / (name + ".tex")):
+                if f.is_file():
+                    if f.resolve() in seen:
+                        return " "
+                    seen.add(f.resolve())
+                    return with_inputs(f, missing, seen, root)
+        missing.append(name)
+        return " "
+    return INPUTS.sub(one, text)
+
+
+def read(path, fp, gate, missing=None):
+    """(the prose a reader sees without the reference list, one space between words; whether a list was cut). With
+    missing (a list), a .tex file is read with its \\input files, and the names not found are added to it."""
     suffix = path.suffix.lower()
-    raw = pdf_text(path) if suffix == ".pdf" else path.read_text(encoding="utf-8", errors="replace")
+    if suffix == ".pdf":
+        raw = pdf_text(path)
+    elif suffix == ".tex" and missing is not None:
+        raw = plain(with_inputs(path, missing))
+    else:
+        raw = plain(path.read_text(encoding="utf-8", errors="replace"))
     if not raw:
         return "", False
+    raw = ADDRESS.sub(" ", {".tex": TEX_UNSEEN, ".md": MD_UNSEEN}[suffix].sub(" ", raw) if suffix in (".tex", ".md") else raw)
     body = fp.cut_references(raw, REF_LINE)
     cut = len(body) < len(raw)
     if suffix == ".tex":
@@ -264,12 +336,25 @@ def phrase_pattern(phrase, case=False):
 
 
 def term_regex(term):
-    return r"(?<![\w-])" + r"\s+".join(map(re.escape, re.split(r"\s+", term.strip()))) + r"s?"
-
-
-def term_pattern(term):
     """A --families term: an abbreviation in capitals matches in capitals only; a plural s is allowed."""
-    return re.compile(term_regex(term) + r"(?![\w-])", 0 if term.isupper() else re.I)
+    body = r"\s+".join(map(re.escape, re.split(r"\s+", term.strip()))) + r"s?"
+    return body if term.isupper() else f"(?i:{body})"
+
+
+def family_counts(text, terms):
+    """Counter of the terms in text, longest first and each place once: the "language model" in "large language model"
+    is not a second name. A long form followed by its abbreviation in brackets, "support vector machine (SVM)", defines
+    it, and that use of each is not a second name either: those are taken out of the second Counter returned."""
+    order = sorted(terms, key=len, reverse=True)
+    pat = re.compile(r"(?<![\w-])(?:" + "|".join(f"(?P<t{i}>{term_regex(t)})" for i, t in enumerate(order)) + r")(?![\w-])")
+    found = [(m, order[int(m.lastgroup[1:])]) for m in pat.finditer(text)]
+    used = Counter(t for _, t in found)
+    named = Counter(used)
+    for (m, t), (n, u) in zip(found, found[1:]):
+        if t != u and re.fullmatch(r"\s*\(\s*", text[m.end():n.start()]) and re.match(r"\s*\)", text[n.end():]):
+            named[t] -= 1
+            named[u] -= 1
+    return used, named
 
 
 def holds(doc, pat, first):
@@ -329,22 +414,6 @@ def read_phrases(path):
     return got
 
 
-def definitions(text, terms):
-    """Counter of terms that appear as a long form followed by its abbreviation in brackets, both from one family:
-    'support vector machine (SVM)' defines SVM; that use of each is not a second name."""
-    out = Counter()
-    for long in terms:
-        for short in terms:
-            if long == short:
-                continue
-            n = len(re.findall(term_regex(long) + r"\s*\(\s*" + re.escape(short) + r"s?\s*\)", text,
-                               0 if long.isupper() else re.I))
-            if n:
-                out[long] += n
-                out[short] += n
-    return out
-
-
 def main():
     ap = argparse.ArgumentParser(description="Check a draft's words against the venue's.")
     ap.add_argument("--target", required=True, help="the draft: a file or a directory of .tex, .md, .txt or .pdf")
@@ -361,7 +430,9 @@ def main():
     fp = module("fingerprint", "audit-prose-fingerprint.py")
     fp.SKIP_COMMANDS[:] = a.skip_command
 
-    drafted = [(f, read(f, fp, gate)[0]) for f in files(a.target)]
+    unread = []
+    single = Path(a.target).is_file()
+    drafted = [(f, read(f, fp, gate, unread if single else None)[0]) for f in files(a.target)]
     drafted = [(f, t) for f, t in drafted if t]
     if not drafted:
         die(f"no prose in the target {a.target}")
@@ -428,14 +499,14 @@ def main():
                           **({"domain_docs": {v: docs_with(domain, lambda d, v=v: form_count(d, v) > 0)
                                               for v in forms}} if domain else {})})
     for concept, terms in families.items():
-        defined = definitions(draft.text, terms)
-        forms = {t: len(term_pattern(t).findall(draft.text)) - defined[t] for t in terms}
-        forms = {t: n for t, n in forms.items() if n > 0}
+        terms = list(dict.fromkeys(terms))
+        named = family_counts(draft.text, terms)[1]
+        forms = {t: named[t] for t in terms if named[t] > 0}
         if len(forms) >= 2:
-            has = {t: (lambda d, p=term_pattern(t), w=t.lower().split()[0]: holds(d, p, w)) for t in terms}
-            drift.append({"kind": "family", "concept": concept, "forms": forms,
-                          "venue_docs": {t: docs_with(venue, has[t]) for t in terms},
-                          **({"domain_docs": {t: docs_with(domain, has[t]) for t in terms}} if domain else {})})
+            within = lambda docs: {t: sum(1 for c in cs if c[t]) for cs in   # noqa: E731
+                                   [[family_counts(d.text, terms)[0] for d in docs]] for t in terms}
+            drift.append({"kind": "family", "concept": concept, "forms": forms, "venue_docs": within(venue),
+                          **({"domain_docs": within(domain)} if domain else {})})
 
     staled, stock_in_venue = [], {}
     for phrase in dict.fromkeys(stock):
@@ -468,8 +539,14 @@ def main():
 
     issues = len(spelled) + len(drift) + len(staled)
     summary = (f"拼写与会场不一致 {len(spelled)}，同一概念两种写法 {len(drift)}，会场不用的套话 {len(staled)}"
-               if issues else "术语与会场一致") + (f"；会场不用的连接写法 {len(unused)}（提示）" if unused else "")
+               if issues else "没找到不一致，但有文件没读到" if unread else "术语与会场一致")
+    if not majority:
+        summary += "；拼写没有对照（会场看不出英式还是美式）"
+    if unread:
+        summary += f"；没读到 {len(unread)} 个 \\input 文件"
+    summary += (f"；会场不用的连接写法 {len(unused)}（提示）" if unused else "")
     out = {"schema_version": 1, "target_files": [str(f) for f, _ in drafted], "draft_words": len(draft.text.split()),
+           "inputs_not_read": unread, "spelling_compared": majority is not None,
            "venue": {"documents": nv, "set_aside": venue_aside, "no_reference_heading": venue_uncut,
                      "spelling": venue_spelling, "majority": majority},
            "domain": ({"documents": nd, "set_aside": domain_aside, "no_reference_heading": domain_uncut}
@@ -486,6 +563,11 @@ def main():
               f"({venue_aside} set aside, {venue_uncut} with no reference heading found, so counted whole){dom}")
         print(f"venue spelling, by document: American {venue_spelling['american']}, British {venue_spelling['british']}, "
               f"as many of each {venue_spelling['mixed']}, neither {venue_spelling['neither']}")
+        if not majority:
+            print("spelling was not compared with the venue: as many of its documents spell one way as the other, or none "
+                  "shows either")
+        if unread:
+            print(f"not read, no such file: {', '.join(unread)}")
         of = lambda r, k="": (f"venue {r[k + 'venue_docs']} of {nv}"  # noqa: E731
                               + (f", domain {r[k + 'domain_docs']} of {nd}" if domain else ""))
         if spelled:
@@ -513,9 +595,10 @@ def main():
                 print(f"  {r['form']} x{r['draft_count']}" + (f"; its {r['type']} links in the venue: "
                       + ", ".join(f"{g} ({k} of {nv})" for g, k in r["venue_uses"].items()) if r["venue_uses"] else ""))
         if not issues:
-            print("\nnothing reported")
+            print("\nnothing reported" + (" in what was read" if unread else "")
+                  + ("; spelling was not compared" if not majority else ""))
         print(f"\n{LIMITS}")
-    sys.exit(1 if issues else 0)
+    sys.exit(1 if issues else 2 if unread else 0)
 
 
 if __name__ == "__main__":

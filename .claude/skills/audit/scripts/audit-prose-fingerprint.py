@@ -58,7 +58,9 @@ DISCOURSE = (
 # Two kinds. A linking word stands alone ("However,", "More recently,"); one that is a link only when a comma follows
 # it carries the comma in the list. A linking phrase names what the sentence is set against ("Unlike these designs,",
 # "Following [12],") and counts when a comma closes it within PHRASE_WORDS words; audit-sentence-changes.py takes the
-# words out of a rewrite before comparing it, never the phrases, which carry content.
+# words out of a rewrite before comparing it, never the phrases, which carry content. In LaTeX the citation is gone by
+# the time a sentence is read ("Following \\cite{x}, we" is "Following , we"): the space before the comma is what is left
+# of it, and that counts too.
 # Enumerators and time words (First, Finally, More recently) are links of sequence. On 2026-10-28 an author asked for
 # sentence openings that carry "logic and order", and the list before this one left the order out. In 25 published
 # related-work sections (CVPR, ICCV, ECCV; 585 sentences) it found 70 sentences opening with a link and this one finds
@@ -105,7 +107,7 @@ _PHRASES = sorted(((t, f) for t, fs in LINK_PHRASES.items() for f in fs), key=la
 LINKING_WORD = re.compile("^" + _QUOTE + "(?:" + "|".join("(?P<w{}>{})".format(i, _word_pattern(f))
                                                           for i, (_, f) in enumerate(_WORDS)) + ")")
 LINKING_PHRASE = re.compile("^" + _QUOTE + "(?:" + "|".join("(?P<p{}>{})".format(i, f)
-                                                            for i, (_, f) in enumerate(_PHRASES)) + r")\s+(?=[^\s,])")
+                                                            for i, (_, f) in enumerate(_PHRASES)) + r")\s+(?=[^\s])")
 
 
 def opening_link(sentence: str) -> Optional[Tuple[str, str, str]]:
@@ -397,14 +399,19 @@ def longest_unlinked(links: Sequence[Optional[tuple]]) -> int:
     return best
 
 
-def windowed_unlinked(links: Sequence[Optional[tuple]], n: int) -> Optional[float]:
-    """The longest unlinked run a stretch of n sentences of this document typically has: the median, over every
-    window of n consecutive sentences, of the longest run inside it. A run is longer in a longer text, so a section
-    of 50 sentences set against whole papers of 400 would always look well linked; the window makes the lengths
-    equal. None when the document is shorter than n."""
+STRETCHES = 40
+
+
+def windowed_unlinked(links: Sequence[Optional[tuple]], n: int) -> List[int]:
+    """The longest unlinked run inside stretches of n consecutive sentences of this document, STRETCHES of them spread
+    evenly from its start to its end, so that every document weighs the same. A run is longer in a longer text, so a
+    section of 50 sentences set against whole papers of 400 would always look well linked; the stretch makes the
+    lengths equal. Empty when the document is shorter than n. Each document used to give the median of its stretches,
+    and one stretch was then set against a range of medians: 17-30% of published stretches fell outside it."""
     if n < 1 or len(links) < n:
-        return None
-    return statistics.median(longest_unlinked(links[i:i + n]) for i in range(len(links) - n + 1))
+        return []
+    last = len(links) - n
+    return [longest_unlinked(links[i:i + n]) for i in (round(j * last / (STRETCHES - 1)) for j in range(STRETCHES))]
 
 
 def lag1(values: Sequence[Optional[int]]) -> Optional[float]:
@@ -764,22 +771,30 @@ def main() -> int:
     for key, _ in KEY_ORDER:
         if key == "linking_opener_longest_gap":
             # set against stretches of the target's own length (windowed_unlinked), never against whole papers
-            pop = [w for w in (windowed_unlinked(r["_links"], n_links) for r in base_rows) if w is not None]
+            per_doc = [w for w in (windowed_unlinked(r["_links"], n_links) for r in base_rows) if w]
+            pop, n_docs = [x for w in per_doc for x in w], len(per_doc)
         else:
             pop = [r[key] for r in base_rows if r.get(key) is not None]
+            n_docs = len(pop)
         entry = {"value": mine.get(key)}
         if base_rows:
-            entry["baseline_n"] = len(pop)
+            entry["baseline_n"] = n_docs
         if key == "linking_opener_longest_gap" and base_rows and not pop:
             entry["baseline_note"] = ("no baseline document has {} sentences, so there is no stretch of this "
                                       "length to compare with".format(n_links))
-        elif enough and 0 < len(pop) < args.min_baseline:
+        elif enough and 0 < n_docs < args.min_baseline:
             # The shares need 30 sentences, and a related-work section has about 24: of 18 published ones, 4 had
             # enough. The document count above said 18 while the percentile came from 4.
             entry["baseline_note"] = ("only {} of the {} baseline documents are long enough for this metric; "
-                                      "--min-baseline is {}".format(len(pop), len(base_rows), args.min_baseline))
-        if enough and len(pop) >= args.min_baseline and mine.get(key) is not None:
+                                      "--min-baseline is {}".format(n_docs, len(base_rows), args.min_baseline))
+        if enough and n_docs >= args.min_baseline and mine.get(key) is not None:
             pop_sorted = sorted(pop)
+            if key == "linking_opener_longest_gap":
+                # stretches, not documents: their extremes are the oddest page of the corpus, so the range is the
+                # middle 95% of them
+                cut = int(0.025 * len(pop_sorted))
+                entry["baseline_stretches"] = len(pop_sorted)
+                pop_sorted = pop_sorted[cut:len(pop_sorted) - cut]
             entry.update({
                 "baseline_median": statistics.median(pop_sorted),
                 "baseline_min": pop_sorted[0],

@@ -5089,9 +5089,9 @@ for j in range(30):
 (d / "like.tsv").write_text("\n".join(rows) + "\n")
 (d / "few.tsv").write_text("id\told\tnew\nf1\t\tThe gauge reads one thing: the river level at the bridge.\n")
 PYEOF
-    out=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/even.tsv" --baseline "$tmp/venue" --json 2>/dev/null)
+    out=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/even.tsv" --new-section --baseline "$tmp/venue" --json 2>/dev/null)
     code=$?
-    like=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/like.tsv" --baseline "$tmp/venue" --json 2>/dev/null)
+    like=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/like.tsv" --new-section --baseline "$tmp/venue" --json 2>/dev/null)
     few=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/few.tsv" --baseline "$tmp/venue" --json 2>/dev/null)
     rm -rf "$tmp"
     [ "$code" -eq 1 ] || { echo "exit $code, expected 1 (the even block is outside)"; return 1; }

@@ -303,16 +303,31 @@ def _float_reviews_argv(ctx):
     return args
 
 
+def as_list(v):
+    return [v] if isinstance(v, str) else list(v or [])
+
+
+def _skipped(cfg):
+    """--skip-command for each of draft.skip_commands: the macros the author keeps for text still to be written."""
+    return [x for name in as_list(get(cfg, "draft.skip_commands")) for x in ("--skip-command", str(name))]
+
+
+def _forbidden(cfg):
+    """--forbid for each of draft.forbid (semicolon, colon, dash): what the author has ruled out, whatever the venue
+    does. Given on the command line only, the rule never reached the commits the loop reads."""
+    return [x for name in as_list(get(cfg, "draft.forbid")) for x in ("--forbid", str(name))]
+
+
 def _fingerprint_venue_argv(ctx):
     corpus = get(ctx["cfg"], "target.venue_corpus.dir")
     return _py(ctx, "audit/audit-prose-fingerprint.py") + ["--target", ".", "--baseline", str(Path(corpus).expanduser()),
-                                                           "--json", "--per-file"]
+                                                           "--json", "--per-file"] + _skipped(ctx["cfg"])
 
 
 def _fingerprint_bib_argv(ctx):
     args = _py(ctx, "audit/audit-prose-fingerprint.py") + [
         "--target", ".", "--baseline", str(Path(get(ctx["cfg"], "inputs.literature")).expanduser()), "--json",
-        "--per-file"]
+        "--per-file"] + _skipped(ctx["cfg"])
     for g in get(ctx["cfg"], "inputs.literature_exclude") or []:
         args += ["--exclude", g]
     return args
@@ -423,6 +438,7 @@ def _carriers_file(ctx):
 
 def _sentence_changes_argv(ctx):
     args = _py(ctx, "audit/audit-sentence-changes.py") + ["--target", ".", "--base", BASE_DIR, "--json"]
+    args += _forbidden(ctx["cfg"]) + _skipped(ctx["cfg"])
     carriers = _carriers_file(ctx)
     if carriers:
         args += ["--carriers", str(carriers)]
@@ -480,38 +496,39 @@ CHECKS = [
     {"id": "fingerprint-venue", "name": "文风·对照目标刊物", "kind": "script",
      "scripts": ["audit/audit-prose-fingerprint.py"],
      "formats": ["latex", "markdown"], "instead": {},
-     "scope": {"kind": "all"}, "needs": ["target.venue_corpus.dir"], "config_keys": ["target.venue"],
+     "scope": {"kind": "all"}, "needs": ["target.venue_corpus.dir"], "config_keys": ["draft.skip_commands", "target.venue"],
      "inputs": _none, "outside": _venue_outside, "argv": _fingerprint_venue_argv},
     {"id": "fingerprint-bibliography", "name": "文风·对照参考文献", "kind": "script",
      "scripts": ["audit/audit-prose-fingerprint.py"],
      "formats": ["latex", "markdown"], "instead": {},
-     "scope": {"kind": "all"}, "needs": ["inputs.literature"], "config_keys": ["inputs.literature_exclude"],
+     "scope": {"kind": "all"}, "needs": ["inputs.literature"], "config_keys": ["draft.skip_commands", "inputs.literature_exclude"],
      "inputs": _none, "outside": _literature_outside, "argv": _fingerprint_bib_argv},
     {"id": "structure-venue", "name": "句子结构·对照目标刊物", "kind": "script",
      "scripts": ["audit/audit-prose-structure.py"],
      "formats": ["latex", "markdown"], "instead": {},
-     "scope": {"kind": "all"}, "needs": ["target.venue_corpus.dir"], "config_keys": ["target.venue"],
+     "scope": {"kind": "all"}, "needs": ["target.venue_corpus.dir"], "config_keys": ["draft.skip_commands", "target.venue"],
      "inputs": _none, "outside": _venue_outside,
      "argv": lambda ctx: _py(ctx, "audit/audit-prose-structure.py") + [
-         "--target", ".", "--baseline", str(Path(get(ctx["cfg"], "target.venue_corpus.dir")).expanduser()), "--json"]},
+         "--target", ".", "--baseline", str(Path(get(ctx["cfg"], "target.venue_corpus.dir")).expanduser()), "--json"] + _skipped(ctx["cfg"])},
     {"id": "terminology-venue", "name": "术语·对照目标刊物", "kind": "script",
      "scripts": ["audit/audit-terminology.py"],
      "formats": ["latex", "markdown"], "instead": {},
-     "scope": {"kind": "all"}, "needs": ["target.venue_corpus.dir"], "config_keys": ["target.venue"],
+     "scope": {"kind": "all"}, "needs": ["target.venue_corpus.dir"], "config_keys": ["draft.skip_commands", "target.venue"],
      "inputs": _none, "outside": _venue_outside,
      "argv": lambda ctx: _py(ctx, "audit/audit-terminology.py") + [
-         "--target", ".", "--baseline", str(Path(get(ctx["cfg"], "target.venue_corpus.dir")).expanduser()), "--json"]},
+         "--target", ".", "--baseline", str(Path(get(ctx["cfg"], "target.venue_corpus.dir")).expanduser()), "--json"] + _skipped(ctx["cfg"])},
     {"id": "structure-bibliography", "name": "句子结构·对照参考文献", "kind": "script",
      "scripts": ["audit/audit-prose-structure.py"],
      "formats": ["latex", "markdown"], "instead": {},
-     "scope": {"kind": "all"}, "needs": ["inputs.literature"], "config_keys": ["inputs.literature_exclude"],
+     "scope": {"kind": "all"}, "needs": ["inputs.literature"], "config_keys": ["draft.skip_commands", "inputs.literature_exclude"],
      "inputs": _none, "outside": _literature_outside,
      "argv": lambda ctx: _py(ctx, "audit/audit-prose-structure.py") + [
          "--target", ".", "--baseline", str(Path(get(ctx["cfg"], "inputs.literature")).expanduser()), "--json"]
+         + _skipped(ctx["cfg"])
          + [x for g in (get(ctx["cfg"], "inputs.literature_exclude") or []) for x in ("--exclude", g)]},
     {"id": "sentence-changes", "name": "改句结构", "kind": "script", "scripts": ["audit/audit-sentence-changes.py"],
      "formats": ["latex", "markdown"], "instead": {},
-     "scope": {"kind": "all"}, "needs": [], "config_keys": ["draft.base_ref", "target.venue"],
+     "scope": {"kind": "all"}, "needs": [], "config_keys": ["draft.base_ref", "target.venue", "draft.forbid", "draft.skip_commands"],
      "inputs": _none, "outside": _sentence_outside, "base": _base_ref, "argv": _sentence_changes_argv},
     {"id": "verify-refs", "name": "参考文献条目", "kind": "script", "scripts": ["verify-refs/verify-refs.py"],
      "formats": ["latex", "markdown"], "instead": {},

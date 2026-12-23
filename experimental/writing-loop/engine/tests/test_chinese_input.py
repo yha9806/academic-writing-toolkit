@@ -229,7 +229,7 @@ class ChineseAndTheNewerMeasuresTest(unittest.TestCase):
             shaped = self.LENGTHS * 3
             rng.shuffle(shaped)
             like = write_pairs(Path(root) / "like.tsv", [(f"v{i}", "", chinese(n, rng)) for i, n in enumerate(shaped)])
-            a, b = (changes("--pairs", p, "--baseline", venue) for p in (even, like))
+            a, b = (changes("--pairs", p, "--new-section", "--baseline", venue) for p in (even, like))
         self.assertEqual((a["block"]["sentences"], a["block"]["metrics"]["long_share"]["value"]), (30, 0))
         self.assertIn("long_share", a["block"]["outside"])
         self.assertGreater(b["block"]["metrics"]["long_share"]["value"], 0.2)
@@ -242,9 +242,9 @@ class ChineseAndTheNewerMeasuresTest(unittest.TestCase):
         with TempDir() as root:
             venue = self.venue(root, english, [8, 12, 16, 20, 24, 28, 36, 40])
             zh = ("z", "", "调查覆盖两类遗产：一类是传统技艺；另一类是口头传统。")
-            few = changes("--pairs", write_pairs(Path(root) / "few.tsv", rows + [zh]), "--baseline", venue)
+            few = changes("--pairs", write_pairs(Path(root) / "few.tsv", rows + [zh]), "--new-section", "--baseline", venue)
             block = changes("--pairs", write_pairs(Path(root) / "block.tsv", rows + [("e24", "", english(12, rng)), zh]),
-                            "--baseline", venue)
+                            "--new-section", "--baseline", venue)
         self.assertIsNone(few["block"])
         self.assertEqual(block["block"]["sentences"], 25)
         # The Chinese sentence is not part of the block: its colon and semicolon are its own to answer for.
