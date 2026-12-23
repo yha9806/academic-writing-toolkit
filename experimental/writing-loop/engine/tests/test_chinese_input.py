@@ -1,10 +1,13 @@
 """Chinese input to the sentence audits, where it meets English and line breaks. Three ways it went wrong: an English
 sentence that quotes Chinese was read as Chinese and lost its English findings; a paragraph wrapped at another place
-was a changed paragraph; a revised word list did not reach a cached venue. Synthetic text only."""
+was a changed paragraph; a revised word list did not reach a cached venue. And the measures written for English at the
+same time as the Chinese reading (new prose as a block, short pieces, wh-words, links in the venue, terminology) on
+Chinese text. Synthetic text only."""
 import importlib.util
 import itertools
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -190,6 +193,134 @@ class VenueCacheTest(unittest.TestCase):
             self.assertEqual(text.count(old), 1)
             f.write_text(text.replace(old, old + ' ("显示", r"显示"),'), encoding="utf-8")
             self.assertEqual(changes(*argv, scripts=scripts)["venue"]["p90"]["adverbs"], 2)
+
+
+CHARS = "山水田林路桥河村镇县城乡墙瓦木石土金火云雨雪风霜江湖海岛"
+
+
+def chinese(n, rng):
+    """A sentence of n characters."""
+    return "".join(rng.choice(CHARS) for _ in range(n)) + "。"
+
+
+def english(n, rng):
+    return "The " + " ".join("".join(rng.choice("bcdfgk") + rng.choice("aiou") for _ in range(3)) for _ in range(n - 1)) + "."
+
+
+class ChineseAndTheNewerMeasuresTest(unittest.TestCase):
+    LENGTHS = [14, 14, 20, 24, 28, 32, 36, 42, 48, 60, 66, 72]   # characters; 60 and more are long (35 words: 56)
+
+    def venue(self, root, make, lengths, link=""):
+        d = Path(root) / "venue"
+        d.mkdir()
+        for i in range(6):
+            rng = random.Random(i)
+            ss = [make(rng.choice(lengths), rng) for _ in range(200)]
+            if link and i < 4:
+                ss[10] = link
+            (d / f"d{i}.txt").write_text(" ".join(ss) if make is english else "".join(ss), encoding="utf-8")
+        return d
+
+    def test_a_new_chinese_section_is_judged_as_a_block_in_characters(self):
+        rng = random.Random(99)
+        with TempDir() as root:
+            venue = self.venue(root, chinese, self.LENGTHS)
+            even = write_pairs(Path(root) / "even.tsv", [(f"e{i}", "", chinese(40, rng)) for i in range(30)])
+            shaped = self.LENGTHS * 3
+            rng.shuffle(shaped)
+            like = write_pairs(Path(root) / "like.tsv", [(f"v{i}", "", chinese(n, rng)) for i, n in enumerate(shaped)])
+            a, b = (changes("--pairs", p, "--new-section", "--baseline", venue) for p in (even, like))
+        self.assertEqual((a["block"]["sentences"], a["block"]["metrics"]["long_share"]["value"]), (30, 0))
+        self.assertIn("long_share", a["block"]["outside"])
+        self.assertGreater(b["block"]["metrics"]["long_share"]["value"], 0.2)
+        self.assertLess(b["block"]["metrics"]["long_share"]["value"], 0.8)   # at 35 characters nearly all of it is long
+        self.assertEqual(b["block"]["outside"], [])
+
+    def test_a_block_holds_the_sentences_in_the_venue_s_language_only(self):
+        rng = random.Random(7)
+        rows = [(f"e{i}", "", english(12, rng)) for i in range(24)]
+        with TempDir() as root:
+            venue = self.venue(root, english, [8, 12, 16, 20, 24, 28, 36, 40])
+            zh = ("z", "", "调查覆盖两类遗产：一类是传统技艺；另一类是口头传统。")
+            few = changes("--pairs", write_pairs(Path(root) / "few.tsv", rows + [zh]), "--new-section", "--baseline", venue)
+            block = changes("--pairs", write_pairs(Path(root) / "block.tsv", rows + [("e24", "", english(12, rng)), zh]),
+                            "--new-section", "--baseline", venue)
+        self.assertIsNone(few["block"])
+        self.assertEqual(block["block"]["sentences"], 25)
+        # The Chinese sentence is not part of the block: its colon and semicolon are its own to answer for.
+        self.assertLessEqual({"colon", "semicolon"}, {f for r in block["sentences"] if r["where"] == "z" for f in r["flags"]})
+
+    def test_a_short_piece_is_named_against_a_chinese_venue_and_never_by_a_converted_default(self):
+        old = "访谈对象包括手艺人、学徒和地方文化干部，访谈在夏季完成并全部转写。"
+        with TempDir() as root:
+            pairs = write_pairs(Path(root) / "p.tsv", [("s", old, "访谈对象包括手艺人、学徒和地方文化干部。访谈在夏季完成并全部转写。")])
+            alone = changes("--pairs", pairs)
+            held = changes("--pairs", pairs, "--baseline", self.venue(root, chinese, self.LENGTHS))
+        self.assertEqual((alone["sentences"][0]["flags"], alone["short_ceiling"]["value"]), ([], None))
+        self.assertEqual(held["short_ceiling"]["value"], 14)
+        self.assertEqual(held["sentences"][0]["short"], ["访谈在夏季完成并全部转写。"])
+
+    def test_wh_words_are_said_to_be_unmeasured_and_an_english_sentence_beside_keeps_its_ceiling(self):
+        zh = ("z", "", "调查记录了 which 和 where 两个词在问卷中的用法。")
+        en = ("e", "", "We ask what the gauge reads and where the float sits.")
+        with TempDir() as root:
+            alone = changes("--pairs", write_pairs(Path(root) / "a.tsv", [zh]))
+            mixed = changes("--pairs", write_pairs(Path(root) / "b.tsv", [zh, en]))
+        self.assertIsNone(alone["wh_ceiling"])
+        self.assertIn("question words", alone["limits"])
+        self.assertNotIn("wh", alone["sentences"][0]["flags"] + list(alone["sentences"][0]["added"]))
+        self.assertEqual(mixed["wh_ceiling"], {"value": 1, "from": "default"})
+        self.assertIn("wh", {r["where"]: r for r in mixed["sentences"]}["e"]["flags"])
+
+    def test_an_opening_link_and_a_forbidden_mark_are_read_in_chinese(self):
+        old = "研究团队在三个村落记录了口述史。"
+        rows = [("o", old, "然而，研究团队在三个村落记录了口述史。"), ("f", old, "研究团队记录了一件事：三个村落的口述史。")]
+        with TempDir() as root:
+            venue = self.venue(root, chinese, self.LENGTHS, link="然而，" + "山水田林路桥河村镇县城乡墙瓦木石土金。")
+            out = changes("--pairs", write_pairs(Path(root) / "p.tsv", rows), "--forbid", "colon", "--baseline", venue)
+            english_run = changes("--pairs", write_pairs(Path(root) / "q.tsv", rows[:1] + [
+                (f"e{i}", "The gauge reads the river level.", "However, the gauge reads the river level.") for i in range(2)]))
+        by = {r["where"]: r for r in out["sentences"]}
+        self.assertEqual((by["o"]["flags"], by["o"]["links_added_opening"]), ([], ["然而"]))
+        self.assertEqual((out["links_in_venue"]["forms"], out["wh_ceiling"]), ({"然而": 4}, None))
+        self.assertEqual(by["f"]["forbidden"], ["colon"])
+        self.assertEqual(english_run["links_added_opening"], {"however": 2, "然而": 1})
+
+    def test_a_link_is_not_counted_in_a_venue_of_the_other_language(self):
+        rows = [(f"e{i}", "The gauge reads the river level.", "However, the gauge reads the river level.") for i in range(2)]
+        rows.append(("z", "研究团队在三个村落记录了口述史。", "然而，研究团队在三个村落记录了口述史。"))
+        with TempDir() as root:
+            pairs = write_pairs(Path(root) / "p.tsv", rows)
+            venue = self.venue(root, english, [8, 12, 16, 20, 24])
+            out = changes("--pairs", pairs, "--baseline", venue)
+            text = subprocess.run([sys.executable, str(SCRIPTS / "audit-sentence-changes.py"), "--pairs", str(pairs),
+                                   "--baseline", str(venue)], capture_output=True, text=True)
+        self.assertEqual(out["links_in_venue"]["forms"], {"however": 0})
+        self.assertIn("however x2 (venue 0 of 6), 然而 x1;", text.stdout)
+
+    def test_a_chinese_venue_read_from_the_cache_is_the_same_venue(self):
+        rng = random.Random(3)
+        with TempDir() as root:
+            argv = ["--pairs", write_pairs(Path(root) / "p.tsv", [(f"e{i}", "", chinese(40, rng)) for i in range(30)]),
+                    "--baseline", self.venue(root, chinese, self.LENGTHS), "--venue-cache", Path(root) / "c.json"]
+            self.assertEqual(changes(*argv), changes(*argv))
+
+    def test_the_terminology_audit_refuses_a_chinese_draft_and_leaves_chinese_out_of_an_english_one(self):
+        rng = random.Random(5)
+        body = " ".join(["The gauge reads the river at the bridge every day."] * 30)
+        with TempDir() as root:
+            venue = self.venue(root, english, [8, 12, 16, 20, 24])
+            got = {}
+            for name, text in (("zh", "研究团队在三个村落记录了口述史。" + "".join(chinese(30, rng) for _ in range(40))),
+                               ("en", body + " 访谈在夏季完成。然而，研究团队在三个村落记录了口述史。 " + body)):
+                (Path(root) / f"{name}.md").write_text(text, encoding="utf-8")
+                got[name] = subprocess.run([sys.executable, str(SCRIPTS / "audit-terminology.py"), "--target",
+                                            str(Path(root) / f"{name}.md"), "--baseline", str(venue), "--json"],
+                                           capture_output=True, text=True)
+        self.assertEqual((got["zh"].returncode, got["zh"].stdout), (2, ""))
+        self.assertIn("is Chinese", got["zh"].stderr)
+        self.assertEqual(got["en"].returncode, 0, got["en"].stderr)
+        self.assertEqual(json.loads(got["en"].stdout)["link_forms"], {})
 
 
 if __name__ == "__main__":

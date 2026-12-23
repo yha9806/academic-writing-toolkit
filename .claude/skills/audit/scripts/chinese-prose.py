@@ -353,10 +353,15 @@ def opener(s):
     return 1 if _OPENER.match(s) else 0
 
 
-def links(s):
+def opening(s):
+    """The link that opens s, or None."""
     m = LINK_OPENER.match(s)
-    found = [m.group(0).strip("“「，,")] if m else []
-    return found + [x.group(0).strip("，,") for x in MID_LINK.finditer(s)]
+    return m.group(0).strip("“「，,") if m else None
+
+
+def links(s):
+    first = opening(s)
+    return ([first] if first else []) + [x.group(0).strip("，,") for x in MID_LINK.finditer(s)]
 
 
 def unlinked(s):
@@ -367,11 +372,12 @@ def unlinked(s):
 
 
 def features(s):
-    """The English reading's features, read the Chinese way; "words" is the length in units."""
+    """The English reading's features, read the Chinese way; "words" is the length in units. wh, the English reading's
+    count of question words, has no Chinese counterpart here: always 0, and LIMITS_SENTENCES says it is not measured."""
     return {"words": length(s), "clauses": len(clause_tokens(s)), "commas": commas(s), "colons": colons(s),
             "semicolons": semicolons(s), "dashes": dashes(s), "parentheses": parentheses(s),
             "adverbs": len(adverb_tokens(s)), "modifiers": len(modifier_tokens(s)),
-            "prepositions": len(prep_tokens(s)), "opener": opener(s)}
+            "prepositions": len(prep_tokens(s)), "opener": opener(s), "wh": 0}
 
 
 # --------------------------------------------------------------------------------------------- comparing sentences
@@ -412,7 +418,8 @@ LIMITS_SENTENCES = (
     "English ones: all are uncalibrated for Chinese, as no Chinese venue corpus exists yet. Not measured for Chinese: "
     "clauses with no marker word, the length of a modifier before its noun beyond the count of 的, adverbial 地, "
     "nouns used as modifiers, a run of clauses joined by commas beyond the commas it adds, an antecedent a removal "
-    "took (该, 此, 这些), shares of a total, multiples of chance; the writing loop reads committed versions only")
+    "took (该, 此, 这些), shares of a total, multiples of chance, question words (the English wh flag), a split's short "
+    "piece without a Chinese --baseline; the writing loop reads committed versions only")
 
 LIMITS_STRUCTURE = (
     "Chinese input (Han characters half of the units outside quotations and brackets, or a quarter with Chinese "
@@ -422,4 +429,5 @@ LIMITS_STRUCTURE = (
     "56 or more (the English 4, 120 and 35 words at 1.6 characters per word, uncalibrated); clauses are the "
     "subordinate-clause markers of chinese-prose.py (a word list, not a parser); commas are ， 、 and ,; dashes ——; "
     "an unpunctuated run ends at any punctuation mark. The baseline must be Chinese documents; English ones are "
-    "skipped. Not measured: clauses with no marker word, modifiers before a noun, topic-comment structure")
+    "skipped. Not measured: clauses with no marker word, modifiers before a noun, topic-comment structure, question "
+    "words (the English wh measures)")
