@@ -447,8 +447,6 @@ def interpret(check_id, code, stdout, stderr):
                 summary += f"；{odd} 节整体在范围内，但其中有一段节奏超出会场任何一段（只提示，不算出界）"
             if block.get("not_judged"):
                 summary += f"；新写的一节没法整体判断，逐句判了（会场论文没有这么长的 {len(block['not_judged'])} 节）"
-            if data.get("kept_flags"):
-                summary += f"；{data['kept_flags']} 句是上次标出、这次保留的"
         elif "total" in data and "unit" in data and isinstance(data.get("chapters"), list):
             summary = f"{data['total']} 词（{len(data['chapters'])} 个文件）"
         elif "hard_finding_count" in data:
@@ -623,11 +621,7 @@ def run(check, cfg, ws, head, sentences, now=None, timeout=TIMEOUT, record=True)
                 last = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()[-1:] or ["（无输出）"]
                 verdict, summary = ("ok", "通过") if r.returncode == 0 else ("failed", f"退出码 {r.returncode}：{last[0][:160]}")
             else:
-                stdout, code = r.stdout, r.returncode
-                if check["id"] == "sentence-changes":
-                    stdout, code = _keep_flags(stdout, code, _open_flags(prev))
-                    r.stdout = stdout
-                verdict, summary = interpret(check["id"], code, stdout, r.stderr)
+                verdict, summary = interpret(check["id"], r.returncode, r.stdout, r.stderr)
             rec.update({"exit": r.returncode, "verdict": verdict, "summary": summary})
             if r.stdout and r.stdout.lstrip().startswith("{"):
                 try:
@@ -691,55 +685,6 @@ def _sections_outside(data):
             for s in (data.get("block") or {}).get("sections") or [] if s.get("outside")]
 
 
-# The punctuation flags a sentence loses when the additions around it grow into a section. Its length is read again: a
-# section written over two commits is held to the same length as one written at once.
-RELAXED = {"colon": "colons", "semicolon": "semicolons", "dash": "dashes", "parenthesis": "parentheses"}
-
-
-def _open_flags(prev):
-    """{key: flags} of the sentences flagged at the last commit; the ledger is applied after them. A failed run in between hands
-    them on (_record_base). A punctuation mark is in the sentence whatever the venue or the settings, so a change of
-    either clears none. The working tree's flags are not kept: a half-written section is read after every write, and
-    the whole would answer for its halves."""
-    prev = prev or {}
-    found = prev.get("open_flags") or {}
-    if prev.get("verdict") != "failed":
-        found = {sentence_key(flag_text(i)): i.get("flags") or [] for i in (prev.get("result") or {}).get("issues") or []}
-    kept = {k: [f for f in v if f in RELAXED] for k, v in found.items()}
-    return {k: v for k, v in kept.items() if v}
-
-
-def _keep_flags(stdout, code, open_flags):
-    """(stdout, exit code) with the flags of earlier runs put back on sentences that now stand in a new section. Prose
-    written after a flagged sentence turned it into part of a section, the section is held to looser limits, and the
-    flag went without anyone fixing or accepting it."""
-    if code not in (0, 1) or not open_flags:
-        return stdout, code
-    try:
-        data = json.loads(stdout)
-    except ValueError:
-        return stdout, code
-    n = 0
-    for s in data.get("sentences") or []:
-        gone = [f for f in open_flags.get(sentence_key(flag_text(s)), [])
-                if f not in s["flags"] and (s.get("features_new") or {}).get(RELAXED[f])]
-        if not s.get("new_section") or not gone:
-            continue
-        n += 1
-        if not s["flags"]:
-            data["flagged"] += 1
-            data["issues"].append({"where": s["where"], "flags": gone, "added": s["added"], "new": s["new"]})
-        else:
-            for i in data["issues"]:
-                if i["new"] == s["new"]:
-                    i["flags"] = i["flags"] + gone
-        s["flags"] = s["flags"] + gone
-    if not n:
-        return stdout, code
-    data["kept_flags"] = n
-    return json.dumps(data, ensure_ascii=False), 1
-
-
 AUTHOR_READ = re.compile(r"(?:作者读过|author-read)\s*[:：]\s*uuid\s+([0-9a-f][0-9a-f-]{7,})")
 
 
@@ -771,8 +716,6 @@ def _record_base(rec, prev, info, head):
         rec["clean_head"] = head
     elif (prev or {}).get("clean_head"):
         rec["clean_head"] = prev["clean_head"]
-    if rec.get("verdict") == "failed" and _open_flags(prev):   # this record replaces the one that had them
-        rec["open_flags"] = _open_flags(prev)
 
 
 # ---------------------------------------------------------------- status
@@ -1530,10 +1473,8 @@ def worktree_check(cfg, ws, timeout=TIMEOUT):
     prev = load_run(ws, check["id"])
     base_ref, _ = resolve_base(cfg, check, head, prev, worktree=True)
     settings = {k: K.get(cfg, k) for k in check["config_keys"]}
-    open_flags = _open_flags(prev)
     todo = lambda flagged: [s for s in flagged if s["key"] not in acc or not not_forbidden(s)]   # noqa: E731
-    if cached and (cached.get("settings"), cached.get("script"), cached.get("open_flags")) \
-            != (settings, script_hash(check), open_flags):
+    if cached and (cached.get("settings"), cached.get("script")) != (settings, script_hash(check)):
         cached = None
     if cached and cached.get("fingerprint") == fp and cached.get("head") == head \
             and (cached.get("base") or {}).get("ref") == base_ref:
@@ -1541,7 +1482,7 @@ def worktree_check(cfg, ws, timeout=TIMEOUT):
         cached["cached"] = True
         return cached
     out = {"fingerprint": fp, "head": head, "settings": settings, "script": script_hash(check),
-           "open_flags": open_flags, "flagged_sentences": [], "cached": False}
+           "flagged_sentences": [], "cached": False}
     with tempfile.TemporaryDirectory(prefix="loop-worktree-") as tmp:
         for p in paths:
             dest = Path(tmp) / p
@@ -1558,12 +1499,11 @@ def worktree_check(cfg, ws, timeout=TIMEOUT):
         except (subprocess.TimeoutExpired, OSError) as e:
             out.update({"error": f"改句检查跑不起来：{type(e).__name__}", "unresolved": []})
             return out
-    stdout, code = _keep_flags(r.stdout, r.returncode, open_flags)
-    verdict, summary = interpret(check["id"], code, stdout, r.stderr)
+    verdict, summary = interpret(check["id"], r.returncode, r.stdout, r.stderr)
     if verdict == "failed":
         out.update({"error": summary, "unresolved": []})
         return out
-    data = json.loads(stdout)
+    data = json.loads(r.stdout)
     flagged = [{"key": sentence_key(flag_text(s)), "where": s.get("where"), "flags": s["flags"],
                 "added": s.get("added") or {}, "new": flag_text(s)}
                for s in data["sentences"] + _sections_outside(data) if s["flags"]]

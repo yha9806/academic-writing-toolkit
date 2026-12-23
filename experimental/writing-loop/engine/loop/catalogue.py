@@ -293,7 +293,7 @@ def _generated_outside(cfg):
 
 
 def _float_reviews_argv(ctx):
-    """Every draft file and every also-checked file is a place a float can start from; the script follows \input from
+    r"""Every draft file and every also-checked file is a place a float can start from; the script follows \input from
     each and counts a file once."""
     mains = list(ctx["drafts"]) + [p for p in (get(ctx["cfg"], "inputs.also_checked") or [])
                                    if p not in ctx["drafts"] and (Path(ctx["tmp"]) / p).is_file()]
@@ -545,7 +545,9 @@ CHECKS = [
      "scope": {"kind": "cite"}, "needs": [], "optional": _literature_optional,
      "inputs": _none, "outside": _no_outside,
      "argv": lambda ctx: _node(ctx, "audit/audit-citation-fidelity.mjs") + ["--base-dir", ".", "--json"]},
-    {"id": "citation-style", "name": "引文格式", "kind": "script", "scripts": ["scripts/audit-citations.py"],
+    # Disabled in the audit skill (category D) until its false-positive rate is measured, so the name says so here. On
+    # one thesis at least 32 of its 136 "phantom" citations were parse errors: a possessive, a bare year, a common noun.
+    {"id": "citation-style", "name": "引文格式（误报率没量过，不作数）", "kind": "script", "scripts": ["scripts/audit-citations.py"],
      "formats": ["markdown"], "instead": {"latex": "cite-bib"},
      "scope": {"kind": "cite"}, "needs": [], "optional": _literature_optional,
      "inputs": _none, "outside": _no_outside,

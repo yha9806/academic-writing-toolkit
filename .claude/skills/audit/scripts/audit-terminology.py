@@ -280,13 +280,13 @@ def tex_source(text):
 
 
 def opens(m, text):
-    """Whether this \if... needs a \fi. \iff is a sign, and \ifthenelse{...} and its like take arguments. Any other
+    r"""Whether this \if... needs a \fi. \iff is a sign, and \ifthenelse{...} and its like take arguments. Any other
     name counts, declared here or not: a \newif is often in the preamble's file or a package."""
     return m.group(2) not in ("else", "fi", "iff") and not re.match(r"\s*\{", text[m.end():m.end() + 20])
 
 
 def without_dead(text):
-    """text without what stands between \iffalse and its \else or \fi. An \iffalse that is a value, in
+    r"""text without what stands between \iffalse and its \else or \fi. An \iffalse that is a value, in
     \let\ifdraft\iffalse or \newcommand{\hide}{\iffalse}, opens nothing, and one with no \fi is left alone."""
     out, i, start, depth = [], 0, None, 0
     for m in TEX_IF.finditer(text):
@@ -335,7 +335,7 @@ def main_folder(path):
 
 
 def with_inputs(path, missing, seen=None, root=None, first=None, preamble=False):
-    """The LaTeX of path with the files it reads in their places. LaTeX looks from the main file's folder (root), and
+    r"""The LaTeX of path with the files it reads in their places. LaTeX looks from the main file's folder (root), and
     in a file reached by \import from that file's own (first). A file not found counts as unread only in the body: a
     preamble reads files of the TeX distribution. \InputIfFileExists expects that there may be none."""
     text = tex_source(path.read_text(encoding="utf-8", errors="replace"))

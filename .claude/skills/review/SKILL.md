@@ -42,8 +42,8 @@ several rounds. Each step is there because a round without it went wrong.
 ### 1. Before anything runs, write the round's record
 
 One README per round, with a `Status:` line and a timestamp from `date -u`:
-what is reviewed (the commit), the packet's file list, each reviewer's model
-and background, the predictions, and the reading rules. Write predictions and
+what is reviewed (the commit), the packet's file list, each reviewer's model,
+effort level, CLI version and background, the predictions, and the reading rules. Write predictions and
 reading rules **before** the first run: which weaknesses you expect each
 reviewer to rate decisive, what scores, which planted errors are likeliest to
 be missed. A prediction written afterwards cannot be wrong.
@@ -99,7 +99,7 @@ unset ANTHROPIC_API_KEY
 export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 printf '{"mcpServers":{}}\n' > .mcp-empty.json
-claude -p "$(cat BRIEF.md)" --model <model> --setting-sources project \
+claude -p "$(cat BRIEF.md)" --model <model> --effort high --setting-sources project \
   --strict-mcp-config --mcp-config .mcp-empty.json \
   --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}' \
   --tools Read,Grep,Glob,Write --allowedTools Read,Grep,Glob,Write \

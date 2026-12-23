@@ -54,8 +54,62 @@ class InstallerTests(unittest.TestCase):
             front = yaml.safe_load(text.split("---", 2)[1])
             self.assertEqual(front["name"], name)
             self.assertNotIn("disable-model-invocation", front)
-        policy = yaml.safe_load((self.dest / "export/agents/openai.yaml").read_text(encoding="utf-8"))
-        self.assertIs(policy["policy"]["allow_implicit_invocation"], False)
+
+    def user_invoked_only(self):
+        """The skills whose source says only the user may start them."""
+        names = [name for name in installer.NAMES
+                 if "\ndisable-model-invocation: true\n" in
+                 (installer.SOURCE / ".claude/skills" / name / "SKILL.md").read_text(encoding="utf-8")]
+        self.assertIn("export", names)
+        self.assertGreaterEqual(len(names), 2, "one skill cannot show that the rule is not tied to a name")
+        return names
+
+    def test_every_user_invoked_skill_keeps_its_policy_in_codex_form(self):
+        # The conversion was written for `export` by name, so the second skill
+        # to carry the flag stopped the whole install (2026-12-23).
+        self.install()
+        for name in self.user_invoked_only():
+            with self.subTest(skill=name):
+                policy = yaml.safe_load((self.dest / name / "agents/openai.yaml").read_text(encoding="utf-8"))
+                self.assertIs(policy["policy"]["allow_implicit_invocation"], False)
+        self.assertFalse((self.dest / "audit/agents/openai.yaml").exists(), "a skill without the flag gets no policy")
+
+    def test_a_claude_code_destination_keeps_the_flag_it_reads(self):
+        # Claude Code does not read agents/openai.yaml, so converting there
+        # let the model start a skill the source reserves for the user.
+        self.dest = self.root / ".claude/skills"
+        self.install()
+        for name in self.user_invoked_only():
+            with self.subTest(skill=name):
+                front = yaml.safe_load((self.dest / name / "SKILL.md").read_text(encoding="utf-8").split("---", 2)[1])
+                self.assertIs(front["disable-model-invocation"], True)
+                self.assertFalse((self.dest / name / "agents/openai.yaml").exists())
+
+    def test_a_receipt_from_a_catalogue_with_another_skill_can_be_updated(self):
+        # Ten skills were installed from a branch; main has nine. The receipt
+        # was refused as unrecognised, so that machine could not be updated.
+        first = self.install()
+        path = Path(first["receipt"])
+        installer.write_text(self.dest / "tenth-skill/SKILL.md", "From another branch")
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        receipt["files"]["tenth-skill"] = installer.manifest(self.dest / "tenth-skill")
+        del receipt["files"]["note"]
+        installer.write_json(path, receipt)
+        with self.assertRaisesRegex(installer.InstallError, "note.*replace-existing"):
+            self.install()
+        result = self.install(replace=True)
+        self.assertEqual(result["leftInPlace"], ["tenth-skill"])
+        self.assertEqual((self.dest / "tenth-skill/SKILL.md").read_text(), "From another branch")
+        self.assertEqual(sorted(installer.read_receipt(path.parent)["files"]), sorted(installer.NAMES))
+
+    def test_a_receipt_of_another_owner_or_shape_is_still_refused(self):
+        path = Path(self.install()["receipt"])
+        good = json.loads(path.read_text(encoding="utf-8"))
+        for change in ({"owner": "someone/else"}, {"schemaVersion": 2}, {"files": {}}, {"files": ["audit"]}):
+            with self.subTest(change=change):
+                installer.write_json(path, dict(good, **change))
+                with self.assertRaisesRegex(installer.InstallError, "Unrecognised"):
+                    installer.read_receipt(path.parent)
 
     def test_update_preserves_old_bytes_ui_assets_and_other_skills(self):
         installer.write_text(self.dest / "audit/SKILL.md", "Original locally installed audit")
@@ -241,14 +295,10 @@ class InstallerTests(unittest.TestCase):
             self.install(replace=True)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
-
 class ReviewFollowUpTests(unittest.TestCase):
     """Gates for the two should-fix findings from the #44 review."""
 
+    @unittest.skipIf(os.name == "nt", "symlink privileges are not required by Windows installer")
     def test_a_symlinked_ancestor_of_the_destination_does_not_block_install(self):
         # plain_path walked every parent up to "/", so a destination reached
         # through a link — a dotfiles-managed ~/.agents, a relocated home, or
@@ -265,6 +315,7 @@ class ReviewFollowUpTests(unittest.TestCase):
             link.symlink_to(real, target_is_directory=True)
             installer.plain_path(link / "inner", stop=link)   # must not raise
 
+    @unittest.skipIf(os.name == "nt", "symlink privileges are not required by Windows installer")
     def test_a_link_inside_the_managed_tree_is_still_refused(self):
         # The control: the check that was worth having still catches what it
         # was for. Without this the fix above could pass by doing nothing.
@@ -292,3 +343,7 @@ class ReviewFollowUpTests(unittest.TestCase):
         out = installer.rewrite_helper_commands(text, "audit")
         self.assertIn("{skill_dir}/scripts/audit-claim-positioning.py", out)
         self.assertNotIn("python3 scripts/", out)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

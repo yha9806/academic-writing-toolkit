@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/test.sh — runs the regression test suite (290 automated tests, labelled T2-T308: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251, T253 and T274 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma + T275 a bare % in a pairs cell is a percent sign + T276-T279 the finding ledger closes each review finding + T280 a proposal is judged against the whole paper + T281-T282 a finding closed by a limitation is counted apart, and an open one needs the author before submission + T283 the whole-paper gate reads the finding ledger + T284-T290 Chinese input to the sentence audits + T291-T294 links by type, the stretch without one and forbidden constructions + T295 the blind read + T296-T297 clauses that are not clauses and links the venue uses + T298 a reference heading near the top + T299-T301 terminology against the venue + T302-T303 wh-clauses, sentence by sentence and per document + T304-T305 new prose as a block and sentences cut short + T306-T308 placeholder commands left out of LaTeX prose) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
+# scripts/test.sh — runs the regression test suite (295 automated tests, labelled T2-T313: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251, T253 and T274 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma + T275 a bare % in a pairs cell is a percent sign + T276-T279 the finding ledger closes each review finding + T280 a proposal is judged against the whole paper + T281-T282 a finding closed by a limitation is counted apart, and an open one needs the author before submission + T283 the whole-paper gate reads the finding ledger + T284-T290 Chinese input to the sentence audits + T291-T294 links by type, the stretch without one and forbidden constructions + T295 the blind read + T296-T297 clauses that are not clauses and links the venue uses + T298 a reference heading near the top + T299-T301 terminology against the venue + T302-T303 wh-clauses, sentence by sentence and per document + T304-T305 new prose as a block and sentences cut short + T306-T308 placeholder commands left out of LaTeX prose + T309 no Python file warns when compiled + T310 a list of numbers is one item + T311 a section dense in every sentence + T312 new sentences as a set beside the venue's documents + T313 planted machine prose in a new section) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
 # Self-contained; saves and restores any state it mutates.
 # Exit 0 if all tests pass, 1 if any fail. CI-suitable.
 # Note: pipefail is intentionally NOT enabled. Several tests assert that a
@@ -5057,8 +5057,9 @@ test_T304() {
     # Twenty-five added sentences or more, held against a venue, are new prose and are judged as a block: held one by
     # one to the venue's 75th percentile, every sentence of a new section stays under it, and the section loses its
     # long sentences (in 16 venue papers, 59% of published sentences were flagged when judged that way). Each is held
-    # to the 98th percentile instead, punctuation is left to the fingerprint audit, and the block's long-sentence
-    # share, short-sentence share and length lag-1 are placed among windows of the same length in the venue. A block
+    # to the 98th percentile instead (adverbs and modifiers to the 90th), a colon is flagged as in any added sentence,
+    # and the block's long-sentence share, short-sentence share and length lag-1 are placed among windows of the same
+    # length in the venue. A block
     # of even mid-length sentences is outside on long sentences; a block shaped like the venue is not; three added
     # sentences are still judged one by one.
     local tmp out code like few
@@ -5103,7 +5104,8 @@ assert b["sentences"] == 30 and b["per_sentence_pct"] == 98, b
 assert "long_share" in b["outside"] and b["metrics"]["long_share"]["value"] == 0, b
 assert all(r["flags"] == [] for r in even["sentences"]), [r["flags"] for r in even["sentences"]]
 assert like["block"]["outside"] == [], like["block"]
-assert all(r["flags"] == [] for r in like["sentences"]), [(r["where"], r["flags"]) for r in like["sentences"] if r["flags"]]
+assert {r["where"]: r["flags"] for r in like["sentences"] if r["flags"]} == {"v03": ["colon"]}, \
+    [(r["where"], r["flags"]) for r in like["sentences"] if r["flags"]]   # a colon is flagged in a block as anywhere
 assert few["block"] is None, few["block"]
 assert "colon" in few["sentences"][0]["flags"], few["sentences"][0]
 PYEOF
@@ -5262,6 +5264,306 @@ PYEOF
     local rc=$?
     rm -rf "$tmp"
     return $rc
+}
+
+test_T309() {
+    # A LaTeX command such as \input in an ordinary docstring is an invalid escape. Python 3.12 and later warn about
+    # it on standard error, in front of the output of whatever imported the file, and a later version will refuse it.
+    python3 - <<'PYEOF'
+import subprocess, sys, warnings
+names = [n for n in subprocess.run(["git", "ls-files", "-z", "*.py"], capture_output=True, text=True, check=True).stdout.split("\0") if n]
+def warned(text, name):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        try:
+            compile(text, name, "exec")
+        except (SyntaxError, SyntaxWarning, DeprecationWarning) as exc:
+            return "%s: %s" % (name, exc)
+if not warned('"\\input"', "control"):
+    sys.exit("the check does not see an invalid escape")
+if len(names) < 50:
+    sys.exit("only %d Python files were read" % len(names))
+found = [w for w in (warned(open(n, encoding="utf-8").read(), n) for n in names) if w]
+sys.exit("\n".join(found) or 0)
+PYEOF
+}
+
+test_T310() {
+    # A list of numbers, or of names that hold a digit or capitals, is one item: its commas are not pauses and its
+    # "on A, on B and on C" is not three prepositional phrases. On 2026-11-10 a results section reported one value per
+    # model and its sentences were flagged dense for commas and prepositions they did not have as prose. The list is
+    # folded to its first item before commas and prepositions are counted, in the draft and in the venue; a sentence
+    # over the line only with the list counted item by item is named apart and is not flagged. Its words still count.
+    # What is dense as prose stays flagged: clauses, a chain of prepositions, commas between plain words.
+    local tmp out ven
+    tmp=$(mktemp -d) || return 1
+    mkdir -p "$tmp/venue"
+    {
+        printf 'id\told\tnew\n'
+        printf 'a\t\tThe sample is taken at stations 12, 14, 18, 20, 25 and 27.\n'
+        printf 'b\t\tThe gauge reaches 0.61 on Elm3.1-20B, 0.28 on Elm2.5-8B, 0.73 on Elm2.5-3B and 0.55 on Oak1.5-VL-6B.\n'
+        printf 'c\t\tThe float, which is moored where the river is read, predicts whether the level changes when the weir is shut at stations 12, 14, 18 and 20.\n'
+        printf 'd\t\tThe effect of the closing of the weir on the level of the river for the town in the valley is small.\n'
+        printf 'e\t\tThe gauge, the float, the weir, and the bridge, though old, hold.\n'
+        printf 'f\tThe slope is 0.62 on Elm3.1-20B.\tThe slope is 0.62 on Elm3.1-20B, 0.58 on Elm2.5-8B and 0.66 on Oak1.5-VL-6B.\n'
+        printf 'h\t\tIn 2019, RIVA was built, in 2021, WEIR followed, and in 2023, GaUGE came.\n'
+        printf 'g\t\tThe scores are 0.83 (0.74 to 0.91), 0.36 (0.27 to 0.44), 0.57 (0.48 to 0.65) and 0.68 (0.59 to 0.77) on RIV, WEIR, BRIDGE and GaUGE.\n'
+    } > "$tmp/pairs.tsv"
+    python3 - "$tmp" <<'PYEOF'
+import sys, pathlib, itertools
+d = pathlib.Path(sys.argv[1])
+words = ["".join(c) for c in itertools.product("abcdefg", repeat=3)]
+for i in range(6):
+    (d / "venue" / ("doc%d.txt" % i)).write_text(" ".join(
+        "The %s gauge reads the river at stations 12, 14, 18, 20 and 25." % words[(i * 200 + j) % len(words)]
+        for j in range(200)))
+PYEOF
+    out=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/pairs.tsv" --json 2>/dev/null)
+    ven=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/pairs.tsv" --baseline "$tmp/venue" --json 2>/dev/null)
+    rm -rf "$tmp"
+    python3 - "$out" "$ven" <<'PYEOF'
+import json, sys
+d, v = (json.loads(x) for x in sys.argv[1:3])
+by = {r["where"]: r for r in d["sentences"]}
+# a list of numbers, and a list of value-on-model items, is not dense
+for k in ("a", "b", "g"):
+    assert by[k]["flags"] == [], (k, by[k]["flags"], by[k]["dense"])
+assert by["a"]["folded_away"] == ["commas"], by["a"].get("folded_away")
+assert by["b"]["folded_away"] == ["prepositions"], by["b"].get("folded_away")
+assert by["a"]["features_new"]["words"] == 13, by["a"]["features_new"]          # the list's words still count
+assert by["g"]["folded_away"] == ["commas"], by["g"].get("folded_away")
+# a rewrite that lengthens a list gains words, not a comma or two prepositional phrases
+assert by["f"]["flags"] == ["longer"], by["f"]["flags"]
+assert by["f"]["folded_away"] == ["comma", "prepositions"], by["f"].get("folded_away")
+# dense prose stays flagged, with or without a list beside it
+assert "dense_for_venue" in by["c"]["flags"] and "clauses" in by["c"]["dense"] and "commas" not in by["c"]["dense"], by["c"]
+assert "wh" in by["c"]["flags"], by["c"]["flags"]
+assert "dense_for_venue" in by["d"]["flags"] and by["d"]["dense"] == ["prepositions"], by["d"]
+assert "dense_for_venue" in by["e"]["flags"] and by["e"]["dense"] == ["commas"], by["e"]
+assert by["d"].get("folded_away", []) == [] and by["e"].get("folded_away", []) == [], (by["d"], by["e"])
+# a year, a comma and a name are a pause, not a list
+assert "dense_for_venue" in by["h"]["flags"] and by["h"]["dense"] == ["commas"] and by["h"]["lists"] == 0, by["h"]
+assert d["folded_lists"] == {"sentences": 5, "marks_folded_away": ["a", "b", "c", "f", "g"],
+                             "unflagged": ["a", "b", "g"]}, d["folded_lists"]
+# the venue's sentences are folded the same way: each holds a five-number list and no other comma
+assert v["venue"]["p90"]["commas"] == 0, v["venue"]["p90"]
+assert "how many items a list of numbers or names holds" in d["limits"], d["limits"]
+PYEOF
+}
+
+_T311_corpus() {
+    # $1: directory. A venue of 6 documents whose sentences carry 0-6 "of X" phrases (pooled p90 3, p98 5) at lengths
+    # drawn apart from that, and three blocks of 30 added sentences: one drawn like the venue, one with five phrases
+    # in every sentence, one like the venue with two dense sentences in it.
+    python3 - "$1" <<'PYEOF'
+import sys, pathlib, itertools, random
+d = pathlib.Path(sys.argv[1])
+(d / "venue").mkdir(exist_ok=True)
+words = ["".join(c) for c in itertools.product("abcdefg", repeat=3)]
+CHOICES = [16, 18, 20, 22, 26, 30, 40, 45, 50]
+KS = [0] * 60 + [1] * 60 + [2] * 54 + [3] * 12 + [4] * 4 + [5] * 6 + [6] * 4
+def sent(k, n, w):
+    body = ["The", w, "gauge", "reads", "levels"] + ["of", "silt"] * k
+    fill = "and the float moves and the weir holds and the bank stays".split()
+    while len(body) < n:
+        body.append(fill[(len(body)) % len(fill)])
+    return " ".join(body) + "."
+for i in range(6):
+    rng = random.Random(i)
+    ks = KS[:]
+    rng.shuffle(ks)
+    (d / "venue" / ("doc%d.txt" % i)).write_text(" ".join(
+        sent(k, max(rng.choice(CHOICES), 5 + 2 * k), words[(i * 200 + j) % len(words)]) for j, k in enumerate(ks)))
+def block(name, ks, seed, extra=()):
+    rng = random.Random(seed)
+    rows = ["id\told\tnew"] + ["%s%02d\t\t%s" % (name[0], j, sent(k, rng.choice(CHOICES), words[j]))
+                              for j, k in enumerate(ks)]
+    rows += ["x%d\t\t%s" % (j, s) for j, s in enumerate(extra)]
+    (d / (name + ".tsv")).write_text("\n".join(rows) + "\n")
+rng = random.Random(7)
+block("like", [rng.choice(KS) for _ in range(30)], 11)
+block("dense", [5] * 30, 11)
+rng = random.Random(7)
+block("guard", [rng.choice(KS) for _ in range(30)], 11, extra=(
+    "The gauge, which reads levels where the river bends, shows whether the bank holds when the weir is shut.",
+    "The level of the silt of the bed of the river of the north of the town of the weir drops.",
+    "The sample is taken at stations 12, 14, 18, 20, 25, 27, 31, 36, 38 and 42."))
+PYEOF
+}
+
+test_T311() {
+    # Held one by one to the venue's 98th percentile, a block of new prose can be dense in every sentence and carry no
+    # flag: thirty sentences with five prepositional phrases each, where one published sentence in ten has more than
+    # three, passed with exit 0. The block's share of sentences above the venue's 90th percentile is placed, feature
+    # by feature, among windows of as many venue sentences; above the band it is outside (exit 1) and the heaviest
+    # sentences are named to be read first. A block drawn like the venue is not outside. In a block a sentence with
+    # three clauses, or a chain of seven prepositions, is still flagged on its own, and a ten-number list is not.
+    local tmp dense code like lcode guard
+    tmp=$(mktemp -d) || return 1
+    _T311_corpus "$tmp"
+    dense=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/dense.tsv" --new-section --baseline "$tmp/venue" --json 2>/dev/null)
+    code=$?
+    like=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/like.tsv" --new-section --baseline "$tmp/venue" --json 2>/dev/null)
+    lcode=$?
+    guard=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/guard.tsv" --new-section --baseline "$tmp/venue" --json 2>/dev/null)
+    rm -rf "$tmp"
+    [ "$lcode" -eq 0 ] || { echo "exit $lcode on a block drawn like the venue, expected 0"; return 1; }
+    [ "$code" -eq 1 ] || { echo "exit $code on a block dense in every sentence, expected 1"; return 1; }
+    python3 - "$dense" "$like" "$guard" <<'PYEOF'
+import json, sys
+dense, like, guard = (json.loads(x) for x in sys.argv[1:4])
+assert dense["venue"]["p90"]["prepositions"] == 3 and dense["venue"]["new_section_held_to"]["prepositions"] == 5, dense["venue"]
+assert all(r["flags"] == [] for r in dense["sentences"]), [r["flags"] for r in dense["sentences"] if r["flags"]]
+b = dense["block"]
+m = b["metrics"]["dense_prepositions"]
+assert m["value"] == 1.0 and m["outside"] and m["value"] > m["band"][1] and m["above"] == 3, m
+assert "dense_prepositions" in b["outside"], b["outside"]
+assert len(m["heaviest"]) == 10 and all(h["count"] == 5 for h in m["heaviest"]), m["heaviest"]
+assert all(h["where"].startswith("d") for h in m["heaviest"]), m["heaviest"]   # by the row of the pairs file
+assert not b["metrics"]["dense_commas"]["outside"], b["metrics"]["dense_commas"]
+assert like["block"]["outside"] == [], like["block"]
+assert all(r["flags"] == [] for r in like["sentences"]), [(r["where"], r["flags"]) for r in like["sentences"] if r["flags"]]
+by = {r["where"]: r for r in guard["sentences"]}
+assert "dense_for_venue" in by["x0"]["flags"] and "clauses" in by["x0"]["dense"], by["x0"]
+assert "dense_for_venue" in by["x1"]["flags"] and by["x1"]["dense"] == ["prepositions"], by["x1"]
+assert by["x2"]["flags"] == [] and by["x2"]["folded_away"] == ["commas"], by["x2"]
+PYEOF
+}
+
+test_T312() {
+    # The new and rewritten sentences of a round, read as a set: the share that open with a link to the sentence
+    # before, and wh-words per 100 words, each beside the venue's documents one by one (median, range, percentile; a
+    # pooled baseline would hide how far papers differ). On 2026-11-10 a first pass of new sentences opened with a
+    # link in 0.6% of them where the venue's papers do in about 12%, and only a script written for the occasion saw
+    # it: this audit counted the links a round added and placed the count nowhere. --exclude leaves the authors' own
+    # papers out of the venue, as in the fingerprint audit. Both lines are hints, said so, and never set the exit.
+    local tmp out all few txt
+    tmp=$(mktemp -d) || return 1
+    mkdir -p "$tmp/venue"
+    python3 - "$tmp" <<'PYEOF'
+import sys, pathlib, itertools
+d = pathlib.Path(sys.argv[1])
+words = ["".join(c) for c in itertools.product("abcdefg", repeat=3)]
+def doc(name, share):
+    n = 200
+    k = round(n * share)
+    (d / "venue" / name).write_text(" ".join(
+        ("However, the %s gauge reads the river level at the bridge." if j < k else
+         "The %s gauge reads the river level at the north bridge.") % words[(len(name) * 7 + j) % len(words)]
+        for j in range(n)))
+for i in range(6):
+    doc("doc%d.txt" % i, 0.05 * (i + 1))
+doc("own_paper.txt", 0.90)
+rows = ["id\told\tnew"] + ["n%02d\t\tThe %s gauge reads the level where the river bends." % (j, words[j]) for j in range(30)]
+(d / "new.tsv").write_text("\n".join(rows) + "\n")
+(d / "few.tsv").write_text("\n".join(rows[:4]) + "\n")
+PYEOF
+    out=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/new.tsv" --baseline "$tmp/venue" --exclude 'own_*' --json 2>/dev/null)
+    all=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/new.tsv" --baseline "$tmp/venue" --json 2>/dev/null)
+    few=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/few.tsv" --baseline "$tmp/venue" --exclude 'own_*' --json 2>/dev/null)
+    txt=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/new.tsv" --baseline "$tmp/venue" --exclude 'own_*' 2>/dev/null)
+    rm -rf "$tmp"
+    printf '%s' "$txt" | grep -q "linking opener share" || { echo "the text report has no linking opener share line"; return 1; }
+    printf '%s' "$txt" | grep -q "a hint, not acceptance" || { echo "the text report does not say the set's lines are hints"; return 1; }
+    python3 - "$out" "$all" "$few" <<'PYEOF'
+import json, sys
+out, every, few = (json.loads(x) for x in sys.argv[1:4])
+h = out["new_prose"]
+assert h["sentences"] == 30 and h["documents"] == 6 and h["hint_only"] is True, h
+assert out["venue"]["documents"] == 6 and out["venue"]["excluded"] == ["own_paper.txt"], out["venue"]
+lo = h["metrics"]["linking_opener_share"]
+assert lo["value"] == 0 and lo["median"] == 0.175 and lo["range"] == [0.05, 0.3] and lo["percentile"] == 0, lo
+wh = h["metrics"]["wh_per_100w"]
+assert wh["value"] == 10.0 and wh["median"] == 0 and wh["range"] == [0, 0] and wh["percentile"] == 100, wh
+# without --exclude the authors' own paper sets the top of the range
+assert every["new_prose"]["documents"] == 7 and every["new_prose"]["metrics"]["linking_opener_share"]["range"] == [0.05, 0.9], every["new_prose"]
+assert every["venue"]["excluded"] == [], every["venue"]
+# three sentences are counted but not placed
+f = few["new_prose"]
+assert f["sentences"] == 3 and f["metrics"]["linking_opener_share"]["percentile"] is None and "too few" in f["note"], f
+PYEOF
+}
+
+test_T313() {
+    # Ten sentences written on purpose to read as machine prose (a corrective pair, an explanatory colon with a maxim,
+    # a semicolon chain, three adverbs side by side, a long chain of "of" phrases, ...) were flagged 9 of 10 when run
+    # alone and only 5 of 10 inside a draft of 271 sentences: 25 added sentences or more are a block, the block's line
+    # is the venue's 98th percentile (right for length, which a new section needs), and it had also lifted the lines
+    # for counts that do not grow with length (adverbs at 3 needs a fourth) and dropped the colon, semicolon, dash and
+    # worded-parenthesis flags to the fingerprint audit, whose rate per 1,000 words does not move for one sentence in
+    # 271. In a block the length-bound counts (words, clauses, commas, prepositions) stay at the 98th percentile;
+    # adverbs and modifiers are held to the 90th, and the four punctuation flags are the same as for any added
+    # sentence. "Mapping is not walking." is a four-word maxim nothing here measures: it stays unflagged, and the
+    # unflagged rest of the draft must stay unflagged.
+    local tmp alone block
+    tmp=$(mktemp -d) || return 1
+    mkdir -p "$tmp/venue"
+    python3 - "$tmp" <<'PYEOF'
+import sys, pathlib, random
+d = pathlib.Path(sys.argv[1])
+random.seed(5)
+ADV = ["also", "still", "often", "even", "just", "very"]
+BASES = ["the %s gauge reads the river level at the north bridge", "we compare the %s record with the field notes",
+         "each %s sample is read by two annotators", "the %s clerk answers from the ledger and the map"]
+TREES = ["the oak", "the elm", "the ash", "the fir", "the yew", "the pine", "the box"]
+def sent(w, k):
+    b = random.choice(BASES) % w
+    parts = b.split()
+    for i in range(k):
+        parts.insert(1 + 2 * i, random.choice(ADV))
+    r = random.random()
+    c = 0 if r < 0.80 else 2 if r < 0.90 else 4 if r < 0.95 else 5 if r < 0.975 else 6
+    tail = (" near " + ", ".join(TREES[:c + 1])) if c else ""
+    return (" ".join(parts)).capitalize() + tail + "."
+for i in range(6):
+    ss = []
+    for j in range(200):
+        r = random.random()
+        k = 0 if r < 0.85 else 1 if r < 0.93 else 2 if r < 0.97 else 3
+        ss.append(sent("w%d" % (i * 200 + j), k))
+    (d / "venue" / ("doc%d.txt" % i)).write_text(" ".join(ss))
+plants = {
+ "plant01": "What matters is where the gauge points, which determines how it settles whether the map is what the river shows.",
+ "plant02": "The clerk does not weigh the river, but rather the map, and it does not follow the water, but rather the chart.",
+ "plant03": "The survey of the effect of the building of the weir on the height of the river to the north of the town in the winter of the flood between the bank of the mill and the wall of the bridge is reported.",
+ "plant04": "This is the key insight: maps speak louder than rivers.",
+ "plant05": "The river supports one course; the map supports another; the clerk follows the map.",
+ "plant06": "Importantly, the clerk clearly and consistently fails to robustly and reliably combine the seasonal records.",
+ "plant07": "The clerk reads the map, quickly, confidently, uncritically, and signs.",
+ "plant08": "Because the map is drawn before the river is sounded, and because the river is sounded only after the map has been drawn, the course that the clerk marks, which is the course that the map suggests, is a course that the river, which the clerk has also walked, would not by itself have taken, although the clerk could have marked it.",
+ "plant09": "Not only does the clerk skip the river, it also repeats the map, which is why, when the two differ, what it signs is what it drew.",
+ "plant10": "Mapping is not walking.",
+ }
+(d / "alone.tsv").write_text("id\told\tnew\n" + "".join("%s\t\t%s\n" % kv for kv in plants.items()))
+fill = ["b%02d\t\tThe w%d gauge reads the river level at the bridge." % (j, j) for j in range(30)]
+fill.append("extra01\t\tThe clerk reads the map (a few times) before it signs.")
+fill.append("extra02\t\tThe clerk reads the map before it signs (3.20 metres, 95 % CI 2.75 to 3.64).")
+fill.append("extra03\t\tThe title of map 2 is followed by ``(this one was redrawn)\'\'.")
+(d / "block.tsv").write_text("id\told\tnew\n" + "\n".join(fill) + "\n" + "".join("%s\t\t%s\n" % kv for kv in plants.items()))
+PYEOF
+    alone=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/alone.tsv" --baseline "$tmp/venue" --json 2>/dev/null)
+    block=$(python3 .claude/skills/audit/scripts/audit-sentence-changes.py --pairs "$tmp/block.tsv" --new-section --baseline "$tmp/venue" --json 2>/dev/null)
+    rm -rf "$tmp"
+    python3 - "$alone" "$block" <<'PYEOF'
+import json, sys
+alone, block = (json.loads(x) for x in sys.argv[1:3])
+assert block["block"] is not None and block["block"]["sentences"] == 42, block["block"]   # plant10 has 4 words, under the floor of 5
+assert alone["block"] is None, alone["block"]
+miss = lambda d: sorted(r["where"] for r in d["sentences"] if r["where"].startswith("plant") and not r["flags"])
+assert miss(alone) == ["plant10"], miss(alone)
+by = {r["where"]: r for r in block["sentences"]}
+assert miss(block) == ["plant10"], (miss(block), {k: v["flags"] for k, v in by.items() if k.startswith("plant")})
+assert "adverbs" in by["plant07"]["dense"], by["plant07"]
+assert "adverbs" in by["plant02"]["dense"], by["plant02"]
+assert "colon" in by["plant04"]["flags"] and "semicolon" in by["plant05"]["flags"], (by["plant04"]["flags"], by["plant05"]["flags"])
+assert "parenthesis" in by["extra01"]["flags"], by["extra01"]["flags"]   # a worded aside is flagged in a block
+# a value with its unit, and a parenthesis inside a quoted label, are not asides
+assert all("parenthesis" not in by[k]["flags"] for k in ("extra02", "extra03")), (by["extra02"]["flags"], by["extra03"]["flags"])
+# the filler is not flagged for anything, and a long chain of "of" phrases is still held to the 98th percentile
+assert all(r["flags"] == [] for r in block["sentences"] if r["where"].startswith("b")), \
+    [(r["where"], r["flags"]) for r in block["sentences"] if r["where"].startswith("b") and r["flags"]]
+assert block["venue"]["new_section_held_to"]["pct"] == 98 and block["venue"]["new_section_held_to"]["adverbs"] == block["venue"]["p90"]["adverbs"], block["venue"]
+PYEOF
 }
 
 # --- T254-T255: a supplement's ledgers and files --------------------------------
@@ -9540,6 +9842,11 @@ run_test "T305 changed-sentence audit: a split that cuts out a piece below the v
 run_test "T306 changed-sentence audit: --skip-command drops a placeholder macro and its arguments from LaTeX prose" test_T306
 run_test "T307 fingerprint and structure audits: --skip-command reads a draft as if its placeholders and headings were not there" test_T307
 run_test "T308 terminology audit: a spelling inside a skipped placeholder is not the draft's" test_T308
+run_test "T309 no Python file in the repository warns when it is compiled" test_T309
+run_test "T310 changed-sentence audit: a list of numbers or names is one item, in the draft and in the venue" test_T310
+run_test "T311 changed-sentence audit: a block dense in every sentence is outside, and dense sentences in a block stay flagged" test_T311
+run_test "T312 changed-sentence audit: new sentences as a set, link openers and wh-words beside the venue's documents" test_T312
+run_test "T313 changed-sentence audit: ten planted machine-prose sentences are flagged in a block as they are alone" test_T313
 
 header ""
 if [[ "$RUN_RETIRED" == "1" ]]; then

@@ -418,7 +418,8 @@ LIMITS_SENTENCES = (
     "English ones: all are uncalibrated for Chinese, as no Chinese venue corpus exists yet. Not measured for Chinese: "
     "clauses with no marker word, the length of a modifier before its noun beyond the count of 的, adverbial 地, "
     "nouns used as modifiers, a run of clauses joined by commas beyond the commas it adds, an antecedent a removal "
-    "took (该, 此, 这些), shares of a total, multiples of chance, question words (the English wh flag), a split's short "
+    "took (该, 此, 这些), shares of a total, multiples of chance, question words (the English wh flag), a list of "
+    "numbers or names as one item (each ， and 、 in it counts), a split's short "
     "piece without a Chinese --baseline; the writing loop reads committed versions only")
 
 LIMITS_STRUCTURE = (

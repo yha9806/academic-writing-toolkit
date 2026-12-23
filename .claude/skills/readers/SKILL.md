@@ -2,6 +2,7 @@
 name: readers
 description: Open a reader panel. Instruction-bound amnesiac sub-agents read the abstract or introduction and report what they carried away, set against the author's intended points. Use when those sections change or the writing loop marks the panel stale.
 allowed-tools: Read, Glob, Grep, Bash, Agent
+disable-model-invocation: true
 ---
 
 # /readers — Reader Panel

@@ -1,6 +1,6 @@
 # Writing loop (experimental)
 
-**Status: experimental.** Not part of any release, not linked from the main README, and it may be removed if real use does not justify it. Nothing here changes the behaviour of the nine skills, `guards/`, or the `make` targets.
+**Status: experimental.** Not part of any release, and it may be removed if real use does not justify it. `/audit` and `/readers` start from it when a manuscript is registered here; for any other manuscript, and for the `make` targets, it changes nothing.
 
 ## What it is
 

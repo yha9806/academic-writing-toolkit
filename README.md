@@ -73,8 +73,9 @@ record, not a gate.
    and ZIP files.
 
 A writing loop that records, turn by turn, what the author asked for and what
-the agent read it as is being built on the `feat/writing-loop` branch. It is
-not on the release path and nothing on `main` depends on it.
+the agent read it as is in `experimental/writing-loop/`. It is experimental
+and not part of any release. `/readers` uses it, and `/audit` starts from its
+coverage table when a workspace has one.
 
 ## Use the skills in Codex
 
@@ -156,11 +157,12 @@ and the lost-in-conversation comparison fixture were retired with their
 skills; they remain inspectable under [`archive/skills/`](archive/skills/)
 and [`examples/`](examples/) but are no longer presented as evaluations.
 
-## 8 composable skills
+## 9 composable skills
 
 The catalogue was triaged from 20 skills to 9 plus 3 reference documents on
-2026-08-16 after an adversarial efficacy review (every skill had to beat the
-unaided frontier model to stay). See
+2026-08-16 after an adversarial review that asked what each one adds over the
+unaided model. That was judgement, not measurement: no single skill has yet
+been compared with the unaided model in paired runs. See
 [`docs/specs/2026-08-16-awt-dsh-app-v0.1-design.md`](docs/specs/2026-08-16-awt-dsh-app-v0.1-design.md)
 for the per-skill verdicts; retired skills live under [`archive/skills/`](archive/skills/).
 
@@ -168,7 +170,7 @@ for the per-skill verdicts; retired skills live under [`archive/skills/`](archiv
 |---|---|---|
 | **Read and ground** | `/read`, `/note`, `/map` | page-anchored notes with an evidence-status firewall, coverage matrix, progress dashboard |
 | **Write without losing the sources** | `/integrate` | notes woven into chapters with attribution; sources read only in part are refused as support |
-| **Review and ship** | `/review`, `/readers`, `/audit`, `/verify-refs`, `/export` | `file:line` review findings, what a reader panel carried away against the author's intended points, the five audits, BibTeX checks, Word/ZIP exports |
+| **Review and ship** | `/review`, `/readers`, `/audit`, `/verify-refs`, `/export` | `file:line` review findings, what a reader panel carried away against the author's intended points, the audits, BibTeX checks, Word/ZIP exports |
 
 The [`/review` instructions](.claude/skills/review/SKILL.md) distinguish external
 review of another author's submitted work from own-work review of the user's
@@ -199,7 +201,7 @@ Detailed, goal-oriented documentation lives in:
 AWT's deterministic helpers verify structural facts that software can check reliably:
 
 - required fields, sections and allowed status values in a notes file
-- source-note citation shape and in-text citation consistency
+- source-note citation shape, and that an in-text citation has a notes file and a bibliography entry
 - malformed or duplicate BibTeX records
 - that a quoted span is in the source the notes recorded, on the page they recorded
 - that a claim, and a printed number, is bound to an artifact that still contains it
@@ -221,7 +223,6 @@ node --test scripts/test-catalogue.mjs scripts/test-notes-lint.mjs scripts/test-
 
 node .claude/skills/note/scripts/notes-lint.mjs literature/reading_notes/*_NOTES.md
 
-python3 scripts/audit-citations.py --base-dir . --style harvard --json
 python3 scripts/audit-british-english.py --base-dir . --json
 python3 scripts/audit-logic.py --base-dir . --json
 python3 .claude/skills/audit/scripts/audit-prose-fingerprint.py --target chapters --baseline literature --exclude 'ourname*'
