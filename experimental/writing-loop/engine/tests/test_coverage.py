@@ -1318,7 +1318,7 @@ class RiskRegisterTest(unittest.TestCase):
 
 
 class LatexCoverageTest(unittest.TestCase):
-    """The chapter checks read a LaTeX draft, or a Markdown draft that is not under chapters/, through the prose
+    r"""The chapter checks read a LaTeX draft, or a Markdown draft that is not under chapters/, through the prose
     view; LaTeX citations are reconciled with the bibliography across every \input."""
 
     def run_one(self, ws, cid):

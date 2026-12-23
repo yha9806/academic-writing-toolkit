@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/test.sh — runs the regression test suite (290 automated tests, labelled T2-T308: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251, T253 and T274 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma + T275 a bare % in a pairs cell is a percent sign + T276-T279 the finding ledger closes each review finding + T280 a proposal is judged against the whole paper + T281-T282 a finding closed by a limitation is counted apart, and an open one needs the author before submission + T283 the whole-paper gate reads the finding ledger + T284-T290 Chinese input to the sentence audits + T291-T294 links by type, the stretch without one and forbidden constructions + T295 the blind read + T296-T297 clauses that are not clauses and links the venue uses + T298 a reference heading near the top + T299-T301 terminology against the venue + T302-T303 wh-clauses, sentence by sentence and per document + T304-T305 new prose as a block and sentences cut short + T306-T308 placeholder commands left out of LaTeX prose) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
+# scripts/test.sh — runs the regression test suite (291 automated tests, labelled T2-T309: T2-T18 toolkit + T19-T32 citation/env + T33-T44 public toolkit features + T45-T49 reference metadata + T50 canonical skills tree + T54-T58 release governance + T59 docs consistency + T60 Markdown BibTeX + T61-T63 productization + T64-T72 thesis control + T73 lost-in-conversation bench + T74-T111 revision escalation and human gates + T112-T115 argument and clean-room review governance + T116-T124 project-intent control + T125-T126 verify-refs parser + T127-T128 prose fingerprint + T129-T130 claim positioning + T131-T134 estimator alignment + T137 lightweight author control + T138 Harvard/Markdown claim positioning + T139-T140 and T203 fingerprint baseline precondition + T142-T147 claim ledger + T148-T153 commit gate + T154-T157 fails-closed registry + T158-T162 review findings + T163-T168 and T198-T202 number ledger + T169-T171 audits that name what they did not read + T172-T174 claim-positioning precision + T175-T177 venue baseline construction + T178-T183 session scan + T184 the header's own count + T185-T187 the public-content audit reports what it read + T188-T189 the scripts/ audits fail closed and the docs' skill count is derived + T190 every path the README's structure block names exists + T191-T193 writing loop, experimental + T194-T195 method credits in the full claim-ledger scan + T204-T210 and T214-T215 changed-sentence audit + T216-T218 prose view, spelling consistency and citation reconciliation for LaTeX drafts + T219 fingerprint drops environment names + T220 fingerprint per-file peaks + T211-T213 venue topic and contribution type + T196-T197 a venue name containing an ampersand + T230-T238, T247, T250 and T252 generated copies rerun against their generators + T239-T246, T248, T249, T251, T253 and T274 figure and table reviews + T254-T255 a supplement's ledgers and files + T256-T257 links between sentences + T258 the edge of the baseline + T259-T267 a found snippet is not a read one, and claims with no \cite + T268 paragraph openers + T269 a number that ends a sentence + T270 speculation is a hedge + T271 method word forms share one source + T272 a number set as 4{,}120 reads as 4,120 + T273 a digit-group comma is not a comma + T275 a bare % in a pairs cell is a percent sign + T276-T279 the finding ledger closes each review finding + T280 a proposal is judged against the whole paper + T281-T282 a finding closed by a limitation is counted apart, and an open one needs the author before submission + T283 the whole-paper gate reads the finding ledger + T284-T290 Chinese input to the sentence audits + T291-T294 links by type, the stretch without one and forbidden constructions + T295 the blind read + T296-T297 clauses that are not clauses and links the venue uses + T298 a reference heading near the top + T299-T301 terminology against the venue + T302-T303 wh-clauses, sentence by sentence and per document + T304-T305 new prose as a block and sentences cut short + T306-T308 placeholder commands left out of LaTeX prose + T309 no Python file warns when compiled) for academic-writing-toolkit. Tests whose body reaches into archive/skills/ run only with AWT_TEST_RETIRED=1.
 # Self-contained; saves and restores any state it mutates.
 # Exit 0 if all tests pass, 1 if any fail. CI-suitable.
 # Note: pipefail is intentionally NOT enabled. Several tests assert that a
@@ -5264,6 +5264,28 @@ PYEOF
     return $rc
 }
 
+test_T309() {
+    # A LaTeX command such as \input in an ordinary docstring is an invalid escape. Python 3.12 and later warn about
+    # it on standard error, in front of the output of whatever imported the file, and a later version will refuse it.
+    python3 - <<'PYEOF'
+import subprocess, sys, warnings
+names = [n for n in subprocess.run(["git", "ls-files", "-z", "*.py"], capture_output=True, text=True, check=True).stdout.split("\0") if n]
+def warned(text, name):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        try:
+            compile(text, name, "exec")
+        except (SyntaxError, SyntaxWarning, DeprecationWarning) as exc:
+            return "%s: %s" % (name, exc)
+if not warned('"\\input"', "control"):
+    sys.exit("the check does not see an invalid escape")
+if len(names) < 50:
+    sys.exit("only %d Python files were read" % len(names))
+found = [w for w in (warned(open(n, encoding="utf-8").read(), n) for n in names) if w]
+sys.exit("\n".join(found) or 0)
+PYEOF
+}
+
 # --- T254-T255: a supplement's ledgers and files --------------------------------
 test_T254() {
     # Text moved into a supplement outside --base-dir: its ledger row reads as edited away until the supplement is
@@ -9540,6 +9562,7 @@ run_test "T305 changed-sentence audit: a split that cuts out a piece below the v
 run_test "T306 changed-sentence audit: --skip-command drops a placeholder macro and its arguments from LaTeX prose" test_T306
 run_test "T307 fingerprint and structure audits: --skip-command reads a draft as if its placeholders and headings were not there" test_T307
 run_test "T308 terminology audit: a spelling inside a skipped placeholder is not the draft's" test_T308
+run_test "T309 no Python file in the repository warns when it is compiled" test_T309
 
 header ""
 if [[ "$RUN_RETIRED" == "1" ]]; then

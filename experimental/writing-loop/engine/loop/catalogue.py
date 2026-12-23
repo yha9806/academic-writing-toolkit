@@ -293,7 +293,7 @@ def _generated_outside(cfg):
 
 
 def _float_reviews_argv(ctx):
-    """Every draft file and every also-checked file is a place a float can start from; the script follows \input from
+    r"""Every draft file and every also-checked file is a place a float can start from; the script follows \input from
     each and counts a file once."""
     mains = list(ctx["drafts"]) + [p for p in (get(ctx["cfg"], "inputs.also_checked") or [])
                                    if p not in ctx["drafts"] and (Path(ctx["tmp"]) / p).is_file()]
