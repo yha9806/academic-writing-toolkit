@@ -83,6 +83,37 @@ class NewSectionTest(unittest.TestCase):
         mixed = [x for i, s in enumerate(new) for x in ([s, sent(9, rng)] if i % 6 == 5 else [s])]
         self.assertEqual(sc.new_sections([("f", [], [s]) for s in new], {"f": mixed}, False), [])
 
+    def test_one_kept_sentence_may_stand_anywhere_in_a_section(self):
+        sc = module("audit-sentence-changes.py")
+        rng = random.Random(13)
+        new, a, b = shaped(33, rng), sent(14, rng), sent(15, rng)
+        find = lambda cur: [len(x) for _, x in sc.new_sections([("f", [], [s]) for s in new], {"f": cur}, False)]   # noqa: E731
+        for at in (3, 9, 24, 30):
+            self.assertEqual(find(new[:at] + [a] + new[at:]), [33], at)
+        self.assertEqual(find(new[:20] + [a, b] + new[20:]), [33])
+        self.assertEqual(find(new[:20] + [x for s in new[20:] for x in (a, s)]), [], "a run, then sentences slipped in")
+
+    def test_revisions_beyond_the_gap_end_a_section(self):
+        sc = module("audit-sentence-changes.py")
+        rng = random.Random(16)
+        new, was = shaped(30, rng), [sent(14, rng) for _ in range(3)]
+        for n, want in ((2, [30]), (3, [])):
+            ch = [("f", [], [s]) for s in new] + [("f", ["old"], [w]) for w in was[:n]]
+            self.assertEqual([len(x) for _, x in sc.new_sections(ch, {"f": new[:15] + was[:n] + new[15:]}, False)], want)
+
+    def test_one_part_unlike_anything_in_the_venue_is_not_hidden_by_the_other(self):
+        sc = module("audit-sentence-changes.py")
+        rng = random.Random(14)
+        v = {"doc_lengths": [[rng.choice(LENGTHS) for _ in range(200)] for _ in range(6)]}
+        usual = v["doc_lengths"][0][:40]
+        self.assertEqual(sc.block_shape(usual + usual, v, 10)["outside"], [])
+        got = sc.block_shape(usual + usual + [40, 45] * 20, v, 10)
+        self.assertEqual(got["outside"], [])
+        data = {"block": {"sentences": 120, "outside": [], "sections": [got]}, "sentences": [], "changed": 120, "flagged": 0,
+                "issues": []}
+        self.assertIn("只提示", V.interpret("sentence-changes", 0, json.dumps(data), "")[1])
+        self.assertEqual(got["metrics"]["long_share"]["parts_beyond"], [3])
+
     def test_pairs_are_a_section_only_when_declared(self):
         rng = random.Random(4)
         with TempDir() as root:
@@ -160,14 +191,23 @@ class LoopTest(unittest.TestCase):
                 got.append([(s["key"], s["flags"]) for s in r["unresolved"]])
         self.assertEqual(got[0], got[1])
 
-    def test_a_flag_measured_by_other_settings_is_not_kept(self):
-        cfg = {"repo": ".", "draft": {"glob": "x", "format": "latex"}}
-        check = K.by_id("sentence-changes")
-        prev = {"snapshot": {"script": V.script_hash(check), "config": V.config_hash(check, cfg)},
-                "result": {"issues": [{"new": "A gauge; it reads.", "flags": ["semicolon", "long_for_venue"]}]}}
-        self.assertEqual(list(V._open_flags(prev, check, cfg, {}).values()), [["semicolon"]])
-        cfg["target"] = {"venue_corpus": {"dir": "elsewhere"}}
-        self.assertEqual(V._open_flags(prev, check, cfg, {}), {})
+    def test_a_kept_flag_outlives_a_failed_run_and_a_change_of_settings(self):
+        rng = random.Random(15)
+        first, rest = shaped(11, rng, SEMI), shaped(22, rng)
+        with TempDir() as root:
+            repo, ws, cfg = self.loop(root)
+            self.write(repo, " ".join(first), 1_700_000_200)
+            self.run_check(cfg, ws)
+            self.write(repo, " ".join(first + rest), 1_700_000_300)
+            self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11)
+            v = Path(root) / "venue"
+            v.rename(Path(root) / "away")
+            self.assertEqual(self.run_check(cfg, ws)["verdict"], "failed")
+            self.assertEqual(self.run_check(cfg, ws)["verdict"], "failed")
+            (Path(root) / "away").rename(v)
+            self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11)
+            cfg["draft"]["forbid"] = ["dash"]
+            self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11)
 
     def test_a_section_outside_holds_the_turn_is_said_first_and_is_accepted_on_its_own(self):
         rng = random.Random(7)
@@ -286,7 +326,7 @@ class TerminologyTest(unittest.TestCase):
 
     def test_footnotes_and_link_text_are_read_and_an_address_ends_before_the_full_stop(self):
         with TempDir() as root:
-            for name, text in (("d.md", "\n\n[^1]: Colour.\n"), ("d.md", "\n\n[Aim]: The colour is red.\n"),
+            for name, text in (("d.md", "\n\n[^1]: Colour.\n"), ("d.md", "\n\n[b]: x.html 'Single grey'\n[c]: x.html (Grey)\n\nThe colour.\n"), ("d.md", "\n\n[Aim]: The colour is red.\n"),
                                ("d.tex", " See \\hyperref[sec:x]{the colour section}.")):
                 self.assertEqual([r["form"] for r in self.audit(root, fill() + text, name=name)[1]["spelling"]], ["colour"], text)
         m = module("audit-terminology.py")
@@ -298,6 +338,32 @@ class TerminologyTest(unittest.TestCase):
             p.write_text("on the author\u2019s part\n", encoding="utf-8")
             out = self.audit(root, fill() + " It is on the author\u2019s part.", "It was red color.", "d.md", "--phrases", p)[1]
         self.assertEqual([x["phrase"] for x in out["stock"]], ["on the author's part"])
+
+    def test_code_dead_branches_and_other_projects_in_latex(self):
+        m = module("audit-terminology.py")
+        with TempDir() as root:
+            root = Path(root)
+            p = root / "paper"
+            for name, text in (("paper/ch1/intro.tex", "chapter intro"), ("paper/intro.tex", "root intro"),
+                               ("paper/ch1/main1.tex", "\\input{intro}"), ("paper/pre.tex", "\\input{glyphtounicode}"),
+                               ("other.tex", "another project")):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+            def read(body, before="", name="main.tex"):
+                (p / name).write_text(before + "\\begin{document}" + body + "\\end{document}", encoding="utf-8")
+                missing = []
+                text = m.with_inputs(p / name, missing).split("\\begin{document}")[-1].split("\\end{document}")[0]
+                return " ".join(text.split()), missing
+            for body, want in (("a \\verb|%| b\n\nc \\verb|x| d", "a b c d"), ("a % \\verb|\nb | c", "a b | c"),
+                               ("a \\iffalse x \\else y \\fi b", "a y b"), ("a \\iffalse x \\ifx p q \\fi z \\fi b", "a b"),
+                               ("a \\iffalse x \\else y \\ifx p \\fi z \\fi b", "a y \\ifx p \\fi z b"),
+                               ("a \\iffalse $x \\iff y$ \\fi b", "a b"), ("a \\iffalse b", "a \\iffalse b"),
+                               ("5\\% a \\\\% x\nb", "5\\% a \\\\ b"), ("\\import{ch1/}{main1} \\input{intro}", "chapter intro root intro"),
+                               ("\\InputIfFileExists{none}{}{}a", "{}{}a")):
+                self.assertEqual(read(body), (want, []), body)
+            for before in ("\\let\\ifanon\\iffalse", "\\let\\ifanon=\\iffalse", "\\newcommand{\\hide}{\\iffalse}", "\\input{pre}"):
+                self.assertEqual(read("a \\ifanon b \\else c \\fi d", before), ("a \\ifanon b \\else c \\fi d", []), before)
+            self.assertEqual(read("a \\input{other}"), ("a", ["other"]), "another project's file is not the draft's")
 
     def test_a_venue_with_no_majority_is_said_to_leave_spelling_uncompared(self):
         with TempDir() as root:

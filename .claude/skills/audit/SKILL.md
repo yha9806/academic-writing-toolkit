@@ -380,8 +380,9 @@ writes nothing. Nothing to examine exits 2.
    section: each is held only to the venue's 98th percentile, and the
    section's long-sentence share, short-sentence share and length lag-1 are
    set against windows of as many sentences in the venue (`block`), a long
-   section in parts of at most 50. A run may keep one old sentence after
-   every 10 new ones. Sentences slipped in here and there are
+   section in parts of at most 50: the middle of the parts is what
+   counts, and one part beyond everything in the venue is only named. A run may keep one old
+   sentence for every 10 new ones. Sentences slipped in here and there are
    judged one by one however many they are. So are those of a section that
    fewer than 5 venue documents are long enough to compare with; the report
    says so. A `--pairs` file does not say where its rows stand: add

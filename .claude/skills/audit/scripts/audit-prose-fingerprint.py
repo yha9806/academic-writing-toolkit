@@ -802,9 +802,9 @@ def main() -> int:
                 "percentile": percentile(mine[key], pop_sorted),
                 "outside_range": not (pop_sorted[0] <= mine[key] <= pop_sorted[-1]),
             })
-            if key == "linking_opener_longest_gap" and pop_sorted[-1] >= n_links:
+            if key == "linking_opener_longest_gap" and pop_sorted[-1] >= n_links and mine[key] >= pop_sorted[0]:
                 entry["baseline_note"] = ("at {} sentences even a passage with no link at all is within the published "
-                                          "range, so this metric cannot be outside it".format(n_links))
+                                          "range, so this metric cannot be above it".format(n_links))
             low, high = band(pop_sorted)
             entry.update({"band_low": low, "band_high": high,
                           "edge": not entry["outside_range"] and not (low <= mine[key] <= high)})

@@ -267,14 +267,18 @@ ADDITION_PCT = 75   # an added sentence has nothing to be compared with, so it i
 # when beyond the 0.8th-99.2th percentile band (three measures, about 5% between them). Against whole papers instead of
 # windows, 13 of 16 published chunks were outside on something. --forbid and wh still apply sentence by sentence.
 # A new section is a run: added sentences that follow one another in one file, with at most SECTION_GAP revised ones
-# between two of them (a sentence of a rewritten section can pair up with an old one) and an unchanged one only after
-# KEPT_EVERY added ones: a rewritten section may keep a sentence, and additions scattered over old prose are no section.
+# between two of them (a sentence of a rewritten section can pair up with an old one) and at most one unchanged
+# sentence for KEPT_EVERY added ones: a rewritten section may keep a sentence, and additions scattered over old prose
+# are no section.
 # Counting additions anywhere made the 25th sentence slipped in somewhere clear the flags of the other 24.
 # A section is read in parts of at most PART_MAX sentences, each part's size being one that MIN_VENUE_DOCUMENTS venue
 # documents reach, and placed by the median of its parts: few documents hold a window of 200 sentences, and against
 # those few 31% of published 200-sentence stretches were outside a 16-paper corpus of their own journal. With parts of
-# 50 and this band, 0-7% of published stretches of 30 to 200 sentences are outside 10 to 30 papers of their journal, and
-# up to 15% outside 5 (30 sentences); with
+# 50 and this band, up to about 10% of published stretches of 30 to 200 sentences are outside 10 to 30 papers of their
+# journal and up to about 15% outside 5, most of them at 30 to 50 sentences; the band is dear at 30 sentences, where
+# evenly paced prose is caught against 30 varied papers 40% of the time and at 50 nearly always. A median hides one
+# odd part, so a part beyond every window of the venue is named, but does not count as outside: with 5 papers that put
+# 20-33% of published 200-sentence stretches outside. With
 # parts of 100 and a 95% band, up to 29% were. A section no
 # such window fits is not judged as one, and its sentences keep the 75th percentile and their punctuation flags.
 BLOCK_MIN = 25
@@ -1181,23 +1185,25 @@ def new_sections(changes, target, venue_zh, declared=False):
     revised = {(f, s) for f, olds, news in changes if olds for s in news}
     out = []
     for f, ss in target.items():
-        run, gap, since = [], 0, 0
-        for s in ss + [None]:
-            if s is not None and (f, s) in added:
-                gap = 0
+        stretches, gap, kept = [], SECTION_GAP + 1, 0   # [additions, unchanged sentences before them or None: a break]
+        for s in ss:
+            if (f, s) in added:
+                if gap or not stretches:
+                    stretches.append([[], kept if gap - kept <= SECTION_GAP else None])
+                gap = kept = 0
                 if fits(s):
-                    run.append(s)
-                    since += 1
+                    stretches[-1][0].append(s)
                 continue
             gap += 1
-            if s is not None and (f, s) in revised and gap <= SECTION_GAP:
-                continue
-            if s is not None and (f, s) not in revised and since >= KEPT_EVERY:
-                since = 0
+            kept += (f, s) not in revised
+        run, held = [], 0
+        for part, before in stretches + [[[], None]]:
+            if before is not None and (held + before) * KEPT_EVERY <= len(run) + len(part):
+                run, held = run + part, held + before
                 continue
             if len(run) >= BLOCK_MIN:
                 out.append((f, run))
-            run, gap, since = [], 0, 0
+            run, held = list(part), 0
     return out
 
 
@@ -1249,8 +1255,10 @@ def block_shape(lengths, venue, short_at):
             out["metrics"][k] = {"value": v, "note": "not computed (every length the same)" if v is None else "no windows"}
             continue
         lo, hi = at(col, BAND[0]), at(col, BAND[1])
+        # one part of several unlike anything in the venue: the middle of the parts would not show it
+        beyond = [i + 1 for i, p in enumerate(parts) if len(parts) > 1 and p[k] is not None and not col[0] <= p[k] <= col[-1]]
         out["metrics"][k] = {"value": round(v, 4), "percentile": percentile(col, v), "band": [round(lo, 4), round(hi, 4)],
-                             "outside": v < lo or v > hi}
+                             "outside": v < lo or v > hi, **({"parts_beyond": beyond} if beyond else {})}
         if v < lo or v > hi:
             out["outside"].append(k)
     return out
@@ -1659,6 +1667,11 @@ def main():
             for k, m in x["metrics"].items():
                 print(f"  {k} {m['value']}" + (f" (percentile {m['percentile']}, band {m['band'][0]}-{m['band'][1]})"
                                                + ("  OUTSIDE" if m["outside"] else "") if "band" in m else f" ({m['note']})"))
+        for x in (shaped or {}).get("sections", []):
+            for k, m in x["metrics"].items():
+                if m.get("parts_beyond"):
+                    print(f"  to look at, not counted: of the {x['parts']} equal parts of the section in {x['where']}, part "
+                          f"{', '.join(map(str, m['parts_beyond']))} has a {k} beyond any stretch of the venue")
         for x in (shaped or {}).get("not_judged", []):
             print(f"new section in {x['where']}, {x['sentences']} added sentences: {x['note']}")
         if not sections and additions >= BLOCK_MIN and (a.pairs or not venue):

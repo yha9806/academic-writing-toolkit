@@ -257,7 +257,7 @@ TEX_UNSEEN = re.compile(
     + r"|\\hyperref\s*\[[^\]]*\]"
     + r"|\\(?:definecolor" + _OPT + _ARG + r"\s*" + _ARG + r"\s*" + _ARG + r"|fcolorbox" + _OPT + _ARG + r"\s*" + _ARG + ")")
 MD_UNSEEN = re.compile(r"(?s:```.*?```)|`[^`\n]*`|(?<=\])\([^()\s]*(?:\s+\"[^\"]*\")?\)|"
-                       r"(?m:^ {0,3}\[(?!\^)[^\]\n]+\]:[^\S\n]*(?:<[^>\n]*>|\S+)[^\S\n]*(?:\"[^\"\n]*\")?[^\S\n]*$)|"
+                       r"(?m:^ {0,3}\[(?!\^)[^\]\n]+\]:[^\S\n]*(?:<[^>\n]*>|\S+)[^\S\n]*(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\))?[^\S\n]*$)|"
                        r"(?<![\w])-?@[\w:.#$%&+?<>~/-]*\w")
 ADDRESS = re.compile(r"(?:https?://|www\.)[^\s<>\"{}|\\^`]*[^\s<>\"{}|\\^`.,;:!?)\]]|"
                      r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]+)+")
@@ -265,25 +265,80 @@ INPUTS = re.compile(r"\\(?:input|include|subfile|subfileinclude|InputIfFileExist
                     r"\\(?:sub)?(?:import|inputfrom|includefrom)\*?\s*\{([^{}]*)\}\s*\{([^{}]+)\}|\\input\s+([^\s{}\\]+)")
 
 
-def with_inputs(path, missing, seen=None, root=None):
-    """The LaTeX of path with the files it reads in their places. LaTeX looks from the main file's folder, which for a
-    chapter given on its own is one above it. A file not found counts as unread only in the body: a preamble reads
-    files of the TeX distribution."""
-    seen, root = seen or {path.resolve()}, root or path.parent
-    text = re.sub(r"(?<!\\)%.*", "", path.read_text(encoding="utf-8", errors="replace"))
-    text = re.sub(r"(?s)\\iffalse\b.*?\\fi\b|\\verb\*?([^\w\s*]).*?\1", " ", text)
+# Seen in the order they stand: a % inside \verb starts no comment, and a \verb inside a comment is none.
+TEX_CODE = re.compile(r"\\(?:verb\*?|lstinline\s*(?:\[[^\]\n]*\])?)([^\w\s*{\[])[^\n]*?\1|"
+                      r"(?s:\\begin\s*\{(verbatim\*?|Verbatim|lstlisting|minted|comment)\}.*?\\end\s*\{\2\})|"
+                      r"((?<!\\)(?:\\\\)*)%.*")
+TEX_IF = re.compile(r"(\\newif\s*)?\\(if[A-Za-z@]*|else|fi)(?![A-Za-z@])")
+
+
+def without_dead(text, ifs):
+    """text without what stands between \iffalse and its \else or \fi. An \iffalse that is a value, in
+    \let\ifdraft\iffalse or \newcommand{\hide}{\iffalse}, opens nothing, and one with no \fi is left alone."""
+    out, i, start, depth = [], 0, None, 0
+    for m in TEX_IF.finditer(text):
+        name = m.group(2)
+        if start is None:
+            value = re.search(r"\\(?:let|def)\s*\\[A-Za-z@]+\s*=?\s*$|\\if[A-Za-z@]+\s*=\s*$", text[max(0, m.start() - 80):m.start()])
+            if name == "iffalse" and not value and not re.match(r"\s*\}", text[m.end():m.end() + 20]):
+                start, depth = m.start(), 1
+            elif depth and not m.group(1):   # the live \else branch of an \iffalse, to its \fi
+                depth += 1 if name in ifs else -1 if name == "fi" else 0
+                if not depth:
+                    out.append(text[i:m.start()] + " ")
+                    i = m.end()
+        elif m.group(1) or name != "fi" and name != "else" and name not in ifs:
+            continue
+        elif name == "else":
+            if depth == 1:
+                out.append(text[i:start] + " ")
+                i, start = m.end(), None
+        else:
+            depth += -1 if name == "fi" else 1
+            if not depth:
+                out.append(text[i:start] + " ")
+                i, start = m.end(), None
+    return "".join(out) + text[i:]
+
+
+def main_folder(path):
+    """The folder LaTeX runs in for a chapter given on its own: the nearest of three folders above it with a .tex that
+    has a \begin{document}; None when there is none."""
+    for d in list(path.resolve().parents)[:4]:
+        for f in sorted(d.glob("*.tex")):
+            if f.resolve() != path.resolve() and r"\begin{document}" in f.read_text(encoding="utf-8", errors="replace"):
+                return d
+    return None
+
+
+def with_inputs(path, missing, seen=None, root=None, first=None, preamble=False, ifs=None):
+    """The LaTeX of path with the files it reads in their places. LaTeX looks from the main file's folder (root), and
+    in a file reached by \import from that file's own (first). A file not found counts as unread only in the body: a
+    preamble reads files of the TeX distribution. \InputIfFileExists expects that there may be none."""
+    text = TEX_CODE.sub(lambda m: m.group(3) if m.group(3) is not None else " ",
+                        path.read_text(encoding="utf-8", errors="replace"))
+    if root is None:
+        seen, fr = {path.resolve()}, module("float_reviews", "audit-float-reviews.py")
+        root = path.parent if r"\begin{document}" in text else main_folder(path) or path.parent
+        ifs = {x.lstrip("\\") for x in fr.PRIMITIVE_IFS} | {"iftrue", "iffalse"}
+    ifs = ifs | {x.lstrip("\\") for x in re.findall(r"\\newif\s*\\(if[A-Za-z@]+)", text)}
+    text = without_dead(text, ifs)
     body, end = text.find(r"\begin{document}"), text.find(r"\end{document}")
 
     def one(m):
+        kin = m.group(3) is not None
         name = (m.group(1) or m.group(4) or str(Path(m.group(2) or "") / (m.group(3) or ""))).strip().strip('"')
-        for base in (root, path.parent, *list(root.resolve().parents)[:3]):
+        before = preamble or m.start() < body
+        own_first = m.group(0).startswith("\\sub") and kin
+        for base in ([path.parent, root] if own_first else [root, path.parent] if kin
+                     else [b for b in (first, root, path.parent) if b]):
             for f in (base / name, base / (name + ".tex")):
                 if f.is_file():
                     if f.resolve() in seen:
                         return " "
                     seen.add(f.resolve())
-                    return with_inputs(f, missing, seen, root)
-        if m.start() > body and (end < 0 or m.start() < end):
+                    return with_inputs(f, missing, seen, root, f.parent if kin else first, before, ifs)
+        if not before and (end < 0 or m.start() < end) and not m.group(0).startswith("\\InputIf"):
             missing.append(name)
         return " "
     return INPUTS.sub(one, text)
