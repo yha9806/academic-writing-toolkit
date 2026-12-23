@@ -280,7 +280,7 @@ class ChineseAndTheNewerMeasuresTest(unittest.TestCase):
             out = changes("--pairs", write_pairs(Path(root) / "p.tsv", rows), "--new-section", "--baseline",
                           self.venue(root, chinese, self.LENGTHS))
         by = {r["where"]: r for r in out["sentences"]}
-        self.assertEqual((by["n"]["features_new"]["commas"], by["n"].get("folded_away", [])), (2, []))
+        self.assertEqual((by["n"]["features_new"]["commas"], by["n"]["lists"], by["n"]["folded_away"]), (2, 0, []))
         self.assertEqual((by["e"]["features_new"]["commas"], by["e"]["folded_away"]), (1, ["commas"]), "the English one is")
         self.assertIn("as one item", out["limits"])
         got = out["new_prose"]
