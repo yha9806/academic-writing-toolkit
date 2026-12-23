@@ -591,7 +591,7 @@ def modifier_tokens(s):
 def worded_parentheses(s):
     """Parentheses holding a lowercase word: an aside ("(roughly)", "(both historians)"), not a number, a symbol or an
     abbreviation being defined ("(CC)"). Not those inside quoted text (a label is quoted as it is) and
-    not those that hold a digit ("(3.20 m, 95 % CI 2.75 to 3.64)": a value with its unit is data). On 2026-11-10
+    not those that hold a digit ("(3.20 metres, 95 % CI 2.75 to 3.64)": a value with its unit is data). On 2026-11-10
     three of the seven sentences this flagged in a block, once block mode flagged parentheses again, were of these
     two kinds."""
     if is_zh(s):
@@ -656,7 +656,7 @@ DIGIT_GROUP_COMMA = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 # or is one capital letter. Two or more items of one kind joined by commas, "and" or "or" are folded to the first
 # before commas and prepositions are counted, on both sides: the draft's sentences and the venue's (whose numeric
 # citation lists, "[12, 15, 23]", fold the same way; a LaTeX draft's \cite is removed before this script reads it).
-# When only the last value names what the values are on ("0.45, 0.45 and 0.50 on A, B and C"), that phrase stays with
+# When only the last value names what the values are on ("0.62, 0.58 and 0.66 on A, B and C"), that phrase stays with
 # the first. A number followed by a name is not a list ("In 2019, ALIGN ..."), and neither is a list of plain words
 # ("the gauge, the float and the weir") or numbers set with no space after the comma ("0.5,0.7"). The words of a folded list still count: a sentence is as long as it is.
 # What the list alone would have raised is kept beside the sentence (folded_away) and counted apart, so a report with
@@ -687,7 +687,7 @@ def _first_item(m):
 
 
 def fold_lists(s):
-    """s with each list of data items cut to its first item. A cut can leave a list of names behind ("0.45 on A, B and
+    """s with each list of data items cut to its first item. A cut can leave a list of names behind ("0.62 on A, B and
     C"), so it is repeated until nothing changes. A Chinese sentence is returned as it is."""
     if is_zh(s):
         return s

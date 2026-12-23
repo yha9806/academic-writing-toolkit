@@ -5537,7 +5537,7 @@ plants = {
 (d / "alone.tsv").write_text("id\told\tnew\n" + "".join("%s\t\t%s\n" % kv for kv in plants.items()))
 fill = ["b%02d\t\tThe w%d gauge reads the river level at the bridge." % (j, j) for j in range(30)]
 fill.append("extra01\t\tThe clerk reads the map (a few times) before it signs.")
-fill.append("extra02\t\tThe clerk reads the map before it signs (3.20 m, 95 % CI 2.75 to 3.64).")
+fill.append("extra02\t\tThe clerk reads the map before it signs (3.20 metres, 95 % CI 2.75 to 3.64).")
 fill.append("extra03\t\tThe title of map 2 is followed by ``(this one was redrawn)\'\'.")
 (d / "block.tsv").write_text("id\told\tnew\n" + "\n".join(fill) + "\n" + "".join("%s\t\t%s\n" % kv for kv in plants.items()))
 PYEOF
