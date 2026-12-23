@@ -73,8 +73,9 @@ record, not a gate.
    and ZIP files.
 
 A writing loop that records, turn by turn, what the author asked for and what
-the agent read it as is being built on the `feat/writing-loop` branch. It is
-not on the release path and nothing on `main` depends on it.
+the agent read it as is in `experimental/writing-loop/`. It is experimental
+and not part of any release. `/readers` uses it, and `/audit` starts from its
+coverage table when a workspace has one.
 
 ## Use the skills in Codex
 
