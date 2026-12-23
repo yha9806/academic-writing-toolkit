@@ -429,7 +429,8 @@ writes nothing. Nothing to examine exits 2.
    flagged sentence keeps the base where it was until the sentence is fixed,
    or until the author accepts it, by a row in the accepted-rewrites ledger or
    by moving `draft.base_ref` forward. A committed punctuation flag also stays when prose
-   written after it makes the sentence part of a new section. A section outside the
+   written after it makes the sentence part of a new section; any edit to the sentence itself clears
+   it there. A section outside the
    venue's range holds the turn like a flagged sentence and has a key of its
    own to accept. The loop takes the author's rules from the workspace, not
    from a command line: `draft.forbid` (a list of `semicolon`, `colon`,

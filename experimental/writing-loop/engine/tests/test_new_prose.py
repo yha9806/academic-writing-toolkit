@@ -91,6 +91,10 @@ class NewSectionTest(unittest.TestCase):
         for at in (3, 9, 24, 30):
             self.assertEqual(find(new[:at] + [a] + new[at:]), [33], at)
         self.assertEqual(find(new[:20] + [a, b] + new[20:]), [33])
+        for cur in (new[:30] + [a, b] + new[30:31], new[:30] + [a] + new[30:31], new[:1] + [a, b, a] + new[1:31],
+                    new[:30] + [a, b] + new[30:31] + [a, b] + new[31:32]):
+            self.assertEqual(find(cur), [30], "a sentence slipped in beside a section is not in it")
+        self.assertEqual(find(new[:10] + [a, b] + new[10:20] + [a, b] + new[20:30]), [], "4 old sentences to 30 new")
         self.assertEqual(find(new[:20] + [x for s in new[20:] for x in (a, s)]), [], "a run, then sentences slipped in")
 
     def test_revisions_beyond_the_gap_end_a_section(self):
@@ -208,6 +212,24 @@ class LoopTest(unittest.TestCase):
             self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11)
             cfg["draft"]["forbid"] = ["dash"]
             self.assertEqual(self.run_check(cfg, ws)["result"]["kept_flags"], 11)
+
+    def test_accepted_flags_of_a_section_are_counted_and_the_tree_is_read_again_after_a_run(self):
+        rng = random.Random(17)
+        first, rest = shaped(11, rng, SEMI), shaped(22, rng)
+        with TempDir() as root:
+            repo, ws, cfg = self.loop(root)
+            self.write(repo, " ".join(first), 1_700_000_200)
+            (repo / "sections/01_intro.tex").write_text(INTRO + "\n" + " ".join(first + rest) + "\n", encoding="utf-8")
+            before = V.worktree_check(cfg, ws)
+            self.run_check(cfg, ws)
+            after = V.worktree_check(cfg, ws)
+            kept = lambda r: sum("semicolon" in s["flags"] for s in r["unresolved"])   # noqa: E731
+            self.assertEqual((kept(before), kept(after)), (0, 11), "the run's flags reach the tree's reading")
+            self.write(repo, " ".join(first + rest), 1_700_000_300)
+            issues = self.run_check(cfg, ws)["result"]["issues"]
+            V.accepted_path(cfg).write_text("".join(f"{V.sentence_key(i['new'])}\tr\tauthor\tx\n" for i in issues), encoding="utf-8")
+            done = self.run_check(cfg, ws)
+            self.assertEqual((done["verdict"], len(done["accepted"])), ("ok", len(issues)), done["summary"])
 
     def test_a_section_outside_holds_the_turn_is_said_first_and_is_accepted_on_its_own(self):
         rng = random.Random(7)
@@ -358,11 +380,32 @@ class TerminologyTest(unittest.TestCase):
                                ("a \\iffalse x \\else y \\fi b", "a y b"), ("a \\iffalse x \\ifx p q \\fi z \\fi b", "a b"),
                                ("a \\iffalse x \\else y \\ifx p \\fi z \\fi b", "a y \\ifx p \\fi z b"),
                                ("a \\iffalse $x \\iff y$ \\fi b", "a b"), ("a \\iffalse b", "a \\iffalse b"),
+                               ("a \\iffalse x \\ifarxiv p \\else q \\fi z \\fi b", "a b"),
+                               ("a \\iffalse x \\ifthenelse{p}{q}{r} \\fi b", "a b"),
+                               ("\\href{https://a.org/x%20y}{the report} \\lstinline{%d} b", "{the report} b"),
                                ("5\\% a \\\\% x\nb", "5\\% a \\\\ b"), ("\\import{ch1/}{main1} \\input{intro}", "chapter intro root intro"),
                                ("\\InputIfFileExists{none}{}{}a", "{}{}a")):
                 self.assertEqual(read(body), (want, []), body)
             for before in ("\\let\\ifanon\\iffalse", "\\let\\ifanon=\\iffalse", "\\newcommand{\\hide}{\\iffalse}", "\\input{pre}"):
                 self.assertEqual(read("a \\ifanon b \\else c \\fi d", before), ("a \\ifanon b \\else c \\fi d", []), before)
+                self.assertEqual(read("a \\iffalse x \\fi b", before), ("a b", []), before)
+            sub = "\\documentclass[../main]{subfiles}\\begin{document}%s\\end{document}"
+            for name, text in (("ch2/s.tex", sub % "sub \\input{ch2/t}"), ("ch2/t.tex", "table"), ("ch2/c.tex", "chapter \\input{ch2/t}"),
+                               ("ch2/old.tex", "% \\begin{document}")):
+                (p / "ch2").mkdir(exist_ok=True)
+                (p / name).write_text(text, encoding="utf-8")
+            (p / ".#main.tex").symlink_to("nowhere")
+            self.assertEqual(read("a \\subfile{ch2/s} b"), ("a sub table b", []))
+            for name, want in (("ch2/c.tex", "chapter table"), ("ch2/s.tex", "sub table")):
+                missing = []
+                text = m.with_inputs(p / name, missing)
+                self.assertIn(want, " ".join(text.split()), name)
+                self.assertEqual(missing, [], name)
+            (p / "front.tex").write_text("\\title{T} \\begin{document} abstract", encoding="utf-8")
+            (p / "main.tex").write_text("\\newcommand{\\x}{macro} \\input{front} body \\end{document} parked \\input{gone}", encoding="utf-8")
+            missing = []
+            text = m.with_inputs(p / "main.tex", missing)
+            self.assertEqual((" ".join(text.split("\\begin{document}")[-1].split()), missing), ("abstract body", []))
             self.assertEqual(read("a \\input{other}"), ("a", ["other"]), "another project's file is not the draft's")
 
     def test_a_venue_with_no_majority_is_said_to_leave_spelling_uncompared(self):

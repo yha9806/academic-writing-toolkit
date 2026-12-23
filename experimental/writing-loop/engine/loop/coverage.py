@@ -448,7 +448,7 @@ def interpret(check_id, code, stdout, stderr):
             if block.get("not_judged"):
                 summary += f"；新写的一节没法整体判断，逐句判了（会场论文没有这么长的 {len(block['not_judged'])} 节）"
             if data.get("kept_flags"):
-                summary += f"；{data['kept_flags']} 句是上次标出、还没处理的"
+                summary += f"；{data['kept_flags']} 句是上次标出、这次保留的"
         elif "total" in data and "unit" in data and isinstance(data.get("chapters"), list):
             summary = f"{data['total']} 词（{len(data['chapters'])} 个文件）"
         elif "hard_finding_count" in data:
@@ -625,7 +625,7 @@ def run(check, cfg, ws, head, sentences, now=None, timeout=TIMEOUT, record=True)
             else:
                 stdout, code = r.stdout, r.returncode
                 if check["id"] == "sentence-changes":
-                    stdout, code = _keep_flags(stdout, code, _open_flags(prev, accepted(cfg)))
+                    stdout, code = _keep_flags(stdout, code, _open_flags(prev))
                     r.stdout = stdout
                 verdict, summary = interpret(check["id"], code, stdout, r.stderr)
             rec.update({"exit": r.returncode, "verdict": verdict, "summary": summary})
@@ -696,8 +696,8 @@ def _sections_outside(data):
 RELAXED = {"colon": "colons", "semicolon": "semicolons", "dash": "dashes", "parenthesis": "parentheses"}
 
 
-def _open_flags(prev, acc):
-    """{key: flags} of the sentences flagged at the last commit and not accepted since. A failed run in between hands
+def _open_flags(prev):
+    """{key: flags} of the sentences flagged at the last commit; the ledger is applied after them. A failed run in between hands
     them on (_record_base). A punctuation mark is in the sentence whatever the venue or the settings, so a change of
     either clears none. The working tree's flags are not kept: a half-written section is read after every write, and
     the whole would answer for its halves."""
@@ -705,7 +705,7 @@ def _open_flags(prev, acc):
     found = prev.get("open_flags") or {}
     if prev.get("verdict") != "failed":
         found = {sentence_key(flag_text(i)): i.get("flags") or [] for i in (prev.get("result") or {}).get("issues") or []}
-    kept = {k: [f for f in v if f in RELAXED] for k, v in found.items() if k not in acc}
+    kept = {k: [f for f in v if f in RELAXED] for k, v in found.items()}
     return {k: v for k, v in kept.items() if v}
 
 
@@ -771,8 +771,8 @@ def _record_base(rec, prev, info, head):
         rec["clean_head"] = head
     elif (prev or {}).get("clean_head"):
         rec["clean_head"] = prev["clean_head"]
-    if rec.get("verdict") == "failed" and _open_flags(prev, {}):   # this record replaces the one that had them
-        rec["open_flags"] = _open_flags(prev, {})
+    if rec.get("verdict") == "failed" and _open_flags(prev):   # this record replaces the one that had them
+        rec["open_flags"] = _open_flags(prev)
 
 
 # ---------------------------------------------------------------- status
@@ -1530,15 +1530,18 @@ def worktree_check(cfg, ws, timeout=TIMEOUT):
     prev = load_run(ws, check["id"])
     base_ref, _ = resolve_base(cfg, check, head, prev, worktree=True)
     settings = {k: K.get(cfg, k) for k in check["config_keys"]}
+    open_flags = _open_flags(prev)
     todo = lambda flagged: [s for s in flagged if s["key"] not in acc or not not_forbidden(s)]   # noqa: E731
-    if cached and (cached.get("settings"), cached.get("script")) != (settings, script_hash(check)):
+    if cached and (cached.get("settings"), cached.get("script"), cached.get("open_flags")) \
+            != (settings, script_hash(check), open_flags):
         cached = None
     if cached and cached.get("fingerprint") == fp and cached.get("head") == head \
             and (cached.get("base") or {}).get("ref") == base_ref:
         cached["unresolved"] = todo(cached.get("flagged_sentences", []))
         cached["cached"] = True
         return cached
-    out = {"fingerprint": fp, "head": head, "settings": settings, "script": script_hash(check), "flagged_sentences": [], "cached": False}
+    out = {"fingerprint": fp, "head": head, "settings": settings, "script": script_hash(check),
+           "open_flags": open_flags, "flagged_sentences": [], "cached": False}
     with tempfile.TemporaryDirectory(prefix="loop-worktree-") as tmp:
         for p in paths:
             dest = Path(tmp) / p
@@ -1555,7 +1558,7 @@ def worktree_check(cfg, ws, timeout=TIMEOUT):
         except (subprocess.TimeoutExpired, OSError) as e:
             out.update({"error": f"改句检查跑不起来：{type(e).__name__}", "unresolved": []})
             return out
-    stdout, code = _keep_flags(r.stdout, r.returncode, _open_flags(prev, acc))
+    stdout, code = _keep_flags(r.stdout, r.returncode, open_flags)
     verdict, summary = interpret(check["id"], code, stdout, r.stderr)
     if verdict == "failed":
         out.update({"error": summary, "unresolved": []})

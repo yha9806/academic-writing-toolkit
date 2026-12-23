@@ -266,13 +266,26 @@ INPUTS = re.compile(r"\\(?:input|include|subfile|subfileinclude|InputIfFileExist
 
 
 # Seen in the order they stand: a % inside \verb starts no comment, and a \verb inside a comment is none.
-TEX_CODE = re.compile(r"\\(?:verb\*?|lstinline\s*(?:\[[^\]\n]*\])?)([^\w\s*{\[])[^\n]*?\1|"
+TEX_CODE = re.compile(r"\\(?:lstinline\s*(?:\[[^\]\n]*\])?|mintinline\s*(?:\[[^\]\n]*\])?\s*\{[^{}\n]*\}|url|nolinkurl|path|"
+                      r"href\s*(?:\[[^\]\n]*\])?)\s*\{[^{}\n]*\}|"
+                      r"\\(?:verb\*?|lstinline\s*(?:\[[^\]\n]*\])?)([^\w\s*{\[])[^\n]*?\1|"
                       r"(?s:\\begin\s*\{(verbatim\*?|Verbatim|lstlisting|minted|comment)\}.*?\\end\s*\{\2\})|"
                       r"((?<!\\)(?:\\\\)*)%.*")
 TEX_IF = re.compile(r"(\\newif\s*)?\\(if[A-Za-z@]*|else|fi)(?![A-Za-z@])")
 
 
-def without_dead(text, ifs):
+def tex_source(text):
+    """LaTeX without its comments, code and dead branches."""
+    return without_dead(TEX_CODE.sub(lambda m: m.group(3) if m.group(3) is not None else " ", text))
+
+
+def opens(m, text):
+    """Whether this \if... needs a \fi. \iff is a sign, and \ifthenelse{...} and its like take arguments. Any other
+    name counts, declared here or not: a \newif is often in the preamble's file or a package."""
+    return m.group(2) not in ("else", "fi", "iff") and not re.match(r"\s*\{", text[m.end():m.end() + 20])
+
+
+def without_dead(text):
     """text without what stands between \iffalse and its \else or \fi. An \iffalse that is a value, in
     \let\ifdraft\iffalse or \newcommand{\hide}{\iffalse}, opens nothing, and one with no \fi is left alone."""
     out, i, start, depth = [], 0, None, 0
@@ -283,11 +296,11 @@ def without_dead(text, ifs):
             if name == "iffalse" and not value and not re.match(r"\s*\}", text[m.end():m.end() + 20]):
                 start, depth = m.start(), 1
             elif depth and not m.group(1):   # the live \else branch of an \iffalse, to its \fi
-                depth += 1 if name in ifs else -1 if name == "fi" else 0
+                depth += 1 if opens(m, text) else -1 if name == "fi" else 0
                 if not depth:
                     out.append(text[i:m.start()] + " ")
                     i = m.end()
-        elif m.group(1) or name != "fi" and name != "else" and name not in ifs:
+        elif m.group(1) or name != "fi" and name != "else" and not opens(m, text):
             continue
         elif name == "else":
             if depth == 1:
@@ -301,29 +314,39 @@ def without_dead(text, ifs):
     return "".join(out) + text[i:]
 
 
+def is_main(path):
+    """A .tex LaTeX is run on: with a \begin{document}, and neither a subfile nor a standalone figure."""
+    if path.name.startswith(".") or not path.is_file():
+        return False
+    try:
+        text = TEX_CODE.sub(" ", path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return False
+    return r"\begin{document}" in text and not re.search(r"\\documentclass\s*(?:\[[^\]]*\])?\s*\{(?:subfiles|standalone)\}", text)
+
+
 def main_folder(path):
-    """The folder LaTeX runs in for a chapter given on its own: the nearest of three folders above it with a .tex that
-    has a \begin{document}; None when there is none."""
-    for d in list(path.resolve().parents)[:4]:
-        for f in sorted(d.glob("*.tex")):
-            if f.resolve() != path.resolve() and r"\begin{document}" in f.read_text(encoding="utf-8", errors="replace"):
-                return d
-    return None
+    """The folder LaTeX runs in: the file's own when it is a main file, else the nearest of its own and three above it
+    that holds one, else its own."""
+    own = path.resolve()
+    if is_main(own):
+        return path.parent
+    return next((d for d in list(own.parents)[:4] if any(f != own and is_main(f) for f in sorted(d.glob("*.tex")))), path.parent)
 
 
-def with_inputs(path, missing, seen=None, root=None, first=None, preamble=False, ifs=None):
+def with_inputs(path, missing, seen=None, root=None, first=None, preamble=False):
     """The LaTeX of path with the files it reads in their places. LaTeX looks from the main file's folder (root), and
     in a file reached by \import from that file's own (first). A file not found counts as unread only in the body: a
     preamble reads files of the TeX distribution. \InputIfFileExists expects that there may be none."""
-    text = TEX_CODE.sub(lambda m: m.group(3) if m.group(3) is not None else " ",
-                        path.read_text(encoding="utf-8", errors="replace"))
-    if root is None:
-        seen, fr = {path.resolve()}, module("float_reviews", "audit-float-reviews.py")
-        root = path.parent if r"\begin{document}" in text else main_folder(path) or path.parent
-        ifs = {x.lstrip("\\") for x in fr.PRIMITIVE_IFS} | {"iftrue", "iffalse"}
-    ifs = ifs | {x.lstrip("\\") for x in re.findall(r"\\newif\s*\\(if[A-Za-z@]+)", text)}
-    text = without_dead(text, ifs)
+    text = tex_source(path.read_text(encoding="utf-8", errors="replace"))
+    top = root is None
+    seen, root = seen or {path.resolve()}, root or main_folder(path)
     body, end = text.find(r"\begin{document}"), text.find(r"\end{document}")
+    if body >= 0 and end > body and not top:   # a subfile: what stands before its own \begin{document} is not in the paper
+        text = text[body + len(r"\begin{document}"):end]
+        body = end = -1
+    elif end >= 0 and top:   # what is parked after the end is not in the paper
+        text = text[:end]
 
     def one(m):
         kin = m.group(3) is not None
@@ -337,8 +360,8 @@ def with_inputs(path, missing, seen=None, root=None, first=None, preamble=False,
                     if f.resolve() in seen:
                         return " "
                     seen.add(f.resolve())
-                    return with_inputs(f, missing, seen, root, f.parent if kin else first, before, ifs)
-        if not before and (end < 0 or m.start() < end) and not m.group(0).startswith("\\InputIf"):
+                    return with_inputs(f, missing, seen, root, f.parent if kin else first, before)
+        if not before and not m.group(0).startswith("\\InputIf"):
             missing.append(name)
         return " "
     return INPUTS.sub(one, text)
@@ -353,7 +376,8 @@ def read(path, fp, gate, missing=None):
     elif suffix == ".tex" and missing is not None:
         raw = plain(with_inputs(path, missing))
     else:
-        raw = plain(path.read_text(encoding="utf-8", errors="replace"))
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        raw = plain(tex_source(raw) if suffix == ".tex" else raw)
     if not raw:
         return "", False
     raw = ADDRESS.sub(" ", {".tex": TEX_UNSEEN, ".md": MD_UNSEEN}[suffix].sub(" ", raw) if suffix in (".tex", ".md") else raw)

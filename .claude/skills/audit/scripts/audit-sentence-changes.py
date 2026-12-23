@@ -269,7 +269,8 @@ ADDITION_PCT = 75   # an added sentence has nothing to be compared with, so it i
 # A new section is a run: added sentences that follow one another in one file, with at most SECTION_GAP revised ones
 # between two of them (a sentence of a rewritten section can pair up with an old one) and at most one unchanged
 # sentence for KEPT_EVERY added ones: a rewritten section may keep a sentence, and additions scattered over old prose
-# are no section.
+# are no section. A stretch at either end joins only with twice as many additions as the old sentences before it: a
+# sentence slipped in beside a section is not part of it.
 # Counting additions anywhere made the 25th sentence slipped in somewhere clear the flags of the other 24.
 # A section is read in parts of at most PART_MAX sentences, each part's size being one that MIN_VENUE_DOCUMENTS venue
 # documents reach, and placed by the median of its parts: few documents hold a window of 200 sentences, and against
@@ -1196,14 +1197,19 @@ def new_sections(changes, target, venue_zh, declared=False):
                 continue
             gap += 1
             kept += (f, s) not in revised
-        run, held = [], 0
+        run, held = [], 0   # run: [additions, unchanged sentences before them]
         for part, before in stretches + [[[], None]]:
-            if before is not None and (held + before) * KEPT_EVERY <= len(run) + len(part):
-                run, held = run + part, held + before
+            if before is not None and (held + before) * KEPT_EVERY <= sum(len(p) for p, _ in run) + len(part):
+                run, held = run + [[part, before]], held + before
                 continue
-            if len(run) >= BLOCK_MIN:
-                out.append((f, run))
-            run, held = list(part), 0
+            while len(run) > 1 and len(run[-1][0]) < 2 * run[-1][1]:
+                run.pop()
+            while len(run) > 1 and len(run[0][0]) < 2 * run[1][1]:
+                run.pop(0)
+            got = [s for p, _ in run for s in p]
+            if len(got) >= BLOCK_MIN:
+                out.append((f, got))
+            run, held = [[part, 0]], 0
     return out
 
 
